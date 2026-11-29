@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { collection, deleteDoc, doc, getDocs, onSnapshot, query, where } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDocs, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
 import { ChevronLeft, Edit3, Folder, FolderOpen, Play, Plus, Trash2 } from 'lucide-react';
 import { db } from '../firebase';
 import { TEAM_STYLES, getQuestionTotal, getTeamId, getTeamStyleIndex } from '../lib/helpers';
@@ -148,6 +148,11 @@ export function AdminPanel({ onNew, onLib, onLogout }) {
 export function Library({ onSelect, onEdit, onBack, db }) {
   const [t, setT] = useState([]);
   const [currentFolder, setCurrentFolder] = useState(null);
+  const [dragId, setDragId] = useState(null);
+  const [overTarget, setOverTarget] = useState(null); // Ordnername, '' = ohne Ordner, '__new' = neuer Ordner
+  const [moveFor, setMoveFor] = useState(null);       // Quiz, für das das "Verschieben"-Menü offen ist (Tablet/Handy)
+  const [extraFolders, setExtraFolders] = useState([]); // neu angelegte, noch leere Ordner
+  const [toast, setToast] = useState('');
 
   useEffect(() => { 
     getDocs(collection(db,'quiz_templates')).then(s => setT(s.docs.map(d => ({id:d.id, ...d.data()})))); 
@@ -159,12 +164,57 @@ export function Library({ onSelect, onEdit, onBack, db }) {
       setT(t.filter(q => q.id !== id)); 
     } 
   };
-  
-  const folders = [...new Set(t.map(q => q.folder).filter(f => f && f.trim() !== ''))].sort();
+
+  const folders = [...new Set([...t.map(q => (q.folder || '').trim()), ...extraFolders].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de'));
+
+  const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(''), 2500); };
+
+  // Quiz in einen Ordner verschieben ('' = ohne Ordner)
+  const moveQuiz = async (id, folder) => {
+    const quiz = t.find(q => q.id === id);
+    if (!quiz || (quiz.folder || '').trim() === folder) return;
+    setT(prev => prev.map(q => q.id === id ? { ...q, folder } : q));
+    try {
+      await updateDoc(doc(db, 'quiz_templates', id), { folder });
+      showToast(folder ? `„${quiz.title}“ → ${folder}` : `„${quiz.title}“ liegt jetzt ohne Ordner`);
+    } catch (e) {
+      console.error(e);
+      setT(prev => prev.map(q => q.id === id ? { ...q, folder: quiz.folder || '' } : q));
+      alert('Verschieben hat nicht geklappt.');
+    }
+  };
+  const askNewFolder = () => {
+    const name = (window.prompt('Name des neuen Ordners:') || '').trim();
+    if (!name) return null;
+    setExtraFolders(f => [...new Set([...f, name])]);
+    return name;
+  };
+
+  // Drag & Drop
+  const dropProps = (target) => ({
+    onDragOver: (e) => { if (!dragId) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setOverTarget(target); },
+    onDragLeave: () => setOverTarget(o => (o === target ? null : o)),
+    onDrop: (e) => {
+      e.preventDefault();
+      const id = dragId || e.dataTransfer.getData('text/plain');
+      setDragId(null); setOverTarget(null);
+      if (!id) return;
+      if (target === '__new') { const name = askNewFolder(); if (name) moveQuiz(id, name); }
+      else moveQuiz(id, target);
+    },
+  });
+  const ring = (target) => (overTarget === target ? 'ring-4 ring-[#D4A12A] scale-[1.03] bg-amber-50' : '');
 
   const displayQuizzes = currentFolder 
-    ? t.filter(q => q.folder === currentFolder) 
+    ? t.filter(q => (q.folder || '').trim() === currentFolder) 
     : t.filter(q => !q.folder || q.folder.trim() === '');
+
+  const statsOf = (x) => {
+    const qs = x.questions || [];
+    const games = qs.filter(q => ['regatta', 'quest', 'glasen'].includes(q.type)).length;
+    const slides = qs.filter(q => ['slide', 'round'].includes(q.type)).length;
+    return [`${getQuestionTotal(qs)} Fragen`, slides ? `${slides} Folien` : null, games ? `${games} Games` : null].filter(Boolean).join(' · ');
+  };
 
   return (
     <div className="space-y-6">
@@ -172,7 +222,7 @@ export function Library({ onSelect, onEdit, onBack, db }) {
         <h2 className="text-2xl font-bold flex items-center gap-3 text-[#14284B]">
           {currentFolder ? (
             <>
-              <button onClick={() => setCurrentFolder(null)} className="p-2 hover:bg-[#F8EFDF] text-slate-400 hover:text-[#14284B] rounded-lg transition-colors" title="Zurück zur Übersicht">
+              <button onClick={() => setCurrentFolder(null)} {...dropProps('')} className={`p-2 hover:bg-[#F8EFDF] text-slate-400 hover:text-[#14284B] rounded-lg transition-all ${ring('')}`} title="Zurück zur Übersicht (hierher ziehen = aus dem Ordner nehmen)">
                 <ChevronLeft size={24}/>
               </button> 
               <Folder size={28} className="text-[#8C7A55]"/>
@@ -184,17 +234,32 @@ export function Library({ onSelect, onEdit, onBack, db }) {
              </>
           )}
         </h2>
-        <button onClick={onBack} className="text-slate-400 hover:text-slate-600 px-4 py-2 font-bold transition-colors">Schließen</button>
+        <div className="flex items-center gap-2">
+          <button onClick={() => { const n = askNewFolder(); if (n) showToast(`Ordner „${n}“ angelegt – zieh ein Quiz hinein.`); }} className="text-sm text-[#14284B] hover:text-[#D4A12A] px-3 py-2 font-bold flex items-center gap-1"><Plus size={16}/> Neuer Ordner</button>
+          <button onClick={onBack} className="text-slate-400 hover:text-slate-600 px-4 py-2 font-bold transition-colors">Schließen</button>
+        </div>
       </div>
+
+      {/* Ablage-Leiste beim Ziehen: in jeden Ordner verschieben – auch von einem Ordner in den nächsten */}
+      {dragId && (
+        <div className="sticky top-20 z-20 bg-[#14284B] text-[#F4E9D4] rounded-2xl p-3 shadow-xl flex flex-wrap items-center gap-2">
+          <span className="text-xs font-black tracking-widest px-2">VERSCHIEBEN NACH</span>
+          <span {...dropProps('')} className={`px-4 py-2 rounded-xl border-2 border-dashed border-[#F4E9D4]/40 text-sm font-bold transition-all ${overTarget === '' ? 'bg-[#D4A12A] text-[#14284B] border-[#D4A12A]' : ''}`}>📂 Ohne Ordner</span>
+          {folders.map(f => (
+            <span key={f} {...dropProps(f)} className={`px-4 py-2 rounded-xl border-2 border-dashed border-[#F4E9D4]/40 text-sm font-bold transition-all ${overTarget === f ? 'bg-[#D4A12A] text-[#14284B] border-[#D4A12A]' : ''}`}>📁 {f}</span>
+          ))}
+          <span {...dropProps('__new')} className={`px-4 py-2 rounded-xl border-2 border-dashed border-[#F4E9D4]/40 text-sm font-bold transition-all ${overTarget === '__new' ? 'bg-[#D4A12A] text-[#14284B] border-[#D4A12A]' : ''}`}>＋ Neuer Ordner</span>
+        </div>
+      )}
 
       {!currentFolder && folders.length > 0 && (
         <div className="mb-10">
-          <h3 className="text-sm font-bold text-slate-400 uppercase tracking-widest mb-4 px-2">Deine Ordner</h3>
+          <h3 className="text-sm font-bold text-slate-400 uppercase tracking-widest mb-4 px-2">Deine Ordner <span className="normal-case tracking-normal font-medium">– Quizzes einfach hineinziehen</span></h3>
           <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
             {folders.map(f => {
-              const quizCount = t.filter(q => q.folder === f).length;
+              const quizCount = t.filter(q => (q.folder || '').trim() === f).length;
               return (
-                <button key={f} onClick={() => setCurrentFolder(f)} className="bg-[#FFFBF3] p-6 rounded-2xl flex flex-col items-center gap-3 border border-[#E6D6B8] hover:border-[#C9A96A] hover:shadow-md transition-all group">
+                <button key={f} onClick={() => setCurrentFolder(f)} {...dropProps(f)} className={`bg-[#FFFBF3] p-6 rounded-2xl flex flex-col items-center gap-3 border border-[#E6D6B8] hover:border-[#C9A96A] hover:shadow-md transition-all group ${ring(f)}`}>
                   <Folder size={48} className="text-[#B9A274] group-hover:text-[#2B4470] transition-colors"/>
                   <div className="text-center w-full">
                       <span className="font-bold text-[#14284B] truncate block w-full">{f}</span>
@@ -208,22 +273,39 @@ export function Library({ onSelect, onEdit, onBack, db }) {
       )}
 
       <div>
-        {!currentFolder && folders.length > 0 && displayQuizzes.length > 0 && (
-            <h3 className="text-sm font-bold text-slate-400 uppercase tracking-widest mb-4 px-2 pt-4 border-t border-[#E6D6B8]">Quizzes ohne Ordner</h3>
+        {!currentFolder && folders.length > 0 && (
+            <h3 {...dropProps('')} className={`text-sm font-bold text-slate-400 uppercase tracking-widest mb-4 px-2 pt-4 border-t border-[#E6D6B8] rounded-lg transition-all ${ring('')}`}>Quizzes ohne Ordner</h3>
         )}
         
         {displayQuizzes.length === 0 && currentFolder && (
-             <div className="text-center py-12 text-slate-400 italic">Dieser Ordner ist leer.</div>
+             <div className="text-center py-12 text-slate-400 italic">Dieser Ordner ist leer – zieh ein Quiz hierher oder über die Leiste oben.</div>
         )}
 
         <div className="space-y-4">
             {displayQuizzes.map(x => (
-              <div key={x.id} className="bg-[#FFFBF3] p-6 rounded-2xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border border-[#EFE3CC] shadow-sm hover:shadow-md transition-shadow">
-                <div>
-                  <p className="font-bold text-xl text-[#14284B]">{x.title}</p>
-                  <p className="text-sm text-slate-400">{getQuestionTotal(x.questions || [])} Fragen{(x.questions || []).some(q => q.type === 'slide') && ` · ${(x.questions || []).filter(q => q.type === 'slide').length} Folien`} {x.allowJokers && <span className="text-amber-500 font-bold ml-2">🌟 Joker aktiv</span>}</p>
+              <div key={x.id} draggable
+                onDragStart={e => { setDragId(x.id); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', x.id); }}
+                onDragEnd={() => { setDragId(null); setOverTarget(null); }}
+                className={`bg-[#FFFBF3] p-6 rounded-2xl flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 border border-[#EFE3CC] shadow-sm hover:shadow-md transition-all cursor-grab active:cursor-grabbing ${dragId === x.id ? 'opacity-40' : ''}`}>
+                <div className="flex items-center gap-3 min-w-0">
+                  <span className="text-slate-300 text-sm select-none" title="Ziehen zum Verschieben">⋮⋮</span>
+                  <div className="min-w-0">
+                    <p className="font-bold text-xl text-[#14284B] truncate">{x.title}</p>
+                    <p className="text-sm text-slate-400">{statsOf(x)} {x.allowJokers && <span className="text-amber-500 font-bold ml-2">🌟 Joker aktiv</span>}</p>
+                  </div>
                 </div>
-                <div className="flex items-center gap-2 w-full sm:w-auto">
+                <div className="flex items-center gap-2 w-full sm:w-auto relative">
+                  <button onClick={() => setMoveFor(moveFor === x.id ? null : x.id)} className="p-3 text-slate-400 hover:text-[#14284B] bg-slate-50 rounded-lg transition-colors" title="In Ordner verschieben"><Folder size={20}/></button>
+                  {moveFor === x.id && (
+                    <div className="absolute right-0 top-14 z-30 bg-[#FFFBF3] border border-[#E6D6B8] rounded-2xl shadow-2xl p-2 w-60">
+                      <div className="text-[11px] font-black tracking-widest text-slate-400 px-3 py-2">VERSCHIEBEN NACH</div>
+                      <button onClick={() => { setMoveFor(null); moveQuiz(x.id, ''); }} className="w-full text-left px-3 py-2 rounded-lg hover:bg-[#F8EFDF] text-sm font-bold text-[#14284B]">📂 Ohne Ordner</button>
+                      {folders.map(f => (
+                        <button key={f} onClick={() => { setMoveFor(null); moveQuiz(x.id, f); }} className={`w-full text-left px-3 py-2 rounded-lg hover:bg-[#F8EFDF] text-sm font-bold ${f === (x.folder || '').trim() ? 'text-[#D4A12A]' : 'text-[#14284B]'}`}>📁 {f}{f === (x.folder || '').trim() ? ' ✓' : ''}</button>
+                      ))}
+                      <button onClick={() => { setMoveFor(null); const n = askNewFolder(); if (n) moveQuiz(x.id, n); }} className="w-full text-left px-3 py-2 rounded-lg hover:bg-[#F8EFDF] text-sm font-bold text-[#14284B]">＋ Neuer Ordner …</button>
+                    </div>
+                  )}
                   <button onClick={() => onEdit(x)} className="p-3 text-slate-400 hover:text-[#D4A12A] bg-slate-50 rounded-lg transition-colors" title="Quiz bearbeiten"><Edit3 size={20}/></button>
                   <button onClick={() => deleteQuiz(x.id)} className="p-3 text-slate-400 hover:text-red-500 bg-slate-50 rounded-lg transition-colors" title="Quiz löschen"><Trash2 size={20}/></button>
                   <button onClick={() => onSelect(x)} className="bg-emerald-500 hover:bg-emerald-600 text-white px-8 py-3 rounded-xl font-bold ml-auto sm:ml-2 shadow-md transition-colors w-full sm:w-auto flex items-center justify-center gap-2"><Play size={20}/> Spielen</button>
@@ -232,6 +314,8 @@ export function Library({ onSelect, onEdit, onBack, db }) {
             ))}
         </div>
       </div>
+
+      {toast && <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-[80] bg-slate-800 text-white px-5 py-3 rounded-2xl shadow-2xl text-sm">{toast}</div>}
     </div>
   );
 }

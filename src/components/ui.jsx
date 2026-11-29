@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ImageIcon, Upload, X } from 'lucide-react';
 import { ZOOM_DEFAULT_SECONDS, fmtPts, getPodiumGroups, getZoomScale } from '../lib/helpers';
 import { getImageFromClipboard, isFsImage, uploadQuizImage, useResolvedImage } from '../lib/images';
-import { QUESTION_TYPES } from '../lib/questionTypes';
+import { QUESTION_TYPES, TYPE_GROUPS } from '../lib/questionTypes';
 
 // --- HELFER: KONFETTI ANIMATION ---
 export const Confetti = () => {
@@ -273,15 +273,29 @@ export const Modal = ({ title, onClose, children, wide = false }) => (
 
 export const TypePicker = ({ title, onPick, onClose, currentType }) => (
   <Modal title={title} onClose={onClose} wide>
-    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-      {QUESTION_TYPES.map(t => (
-        <button key={t.type} onClick={() => onPick(t.type)}
-          className={`text-left p-4 rounded-2xl border-2 transition-all hover:-translate-y-0.5 hover:shadow-md ${t.type === currentType ? 'border-[#D4A12A] bg-amber-50' : 'border-[#E6D6B8] bg-[#FFFBF3] hover:border-[#C9A96A]'}`}>
-          <div className="text-3xl mb-2">{t.icon}</div>
-          <div className="font-bold text-[#14284B] text-sm">{t.label}</div>
-          <div className="text-xs text-slate-400 mt-1 leading-snug">{t.desc}</div>
-        </button>
-      ))}
+    <div className="space-y-7">
+      {TYPE_GROUPS.map(g => {
+        const items = QUESTION_TYPES.filter(t => (t.group || 'question') === g.key);
+        if (!items.length) return null;
+        return (
+          <section key={g.key}>
+            <div className="flex items-baseline gap-3 mb-3">
+              <h4 className="text-lg font-bold text-[#14284B]" style={{ fontFamily: "'DM Serif Display', serif" }}>{g.label}</h4>
+              <span className="text-xs text-slate-400">{g.desc}</span>
+            </div>
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              {items.map(t => (
+                <button key={t.type} onClick={() => onPick(t.type)}
+                  className={`text-left p-4 rounded-2xl border-2 transition-all hover:-translate-y-0.5 hover:shadow-md ${t.type === currentType ? 'border-[#D4A12A] bg-amber-50' : g.key === 'game' ? 'border-[#E6D6B8] bg-[#F0E3C8]/40 hover:border-[#C9A96A]' : 'border-[#E6D6B8] bg-[#FFFBF3] hover:border-[#C9A96A]'}`}>
+                  <div className="text-3xl mb-2">{t.icon}</div>
+                  <div className="font-bold text-[#14284B] text-sm">{t.label}</div>
+                  <div className="text-xs text-slate-400 mt-1 leading-snug">{t.desc}</div>
+                </button>
+              ))}
+            </div>
+          </section>
+        );
+      })}
     </div>
   </Modal>
 );

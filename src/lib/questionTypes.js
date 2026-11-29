@@ -5,22 +5,27 @@ import { makeStage } from '../components/Quest';
 
 // --- EDITOR: TYPEN, VORLAGEN & PRÜFUNG ---
 export const QUESTION_TYPES = [
-  { type: 'multiple',   icon: '🔤', label: 'Multiple Choice', desc: '4 Antworten, eine davon ist richtig' },
-  { type: 'text',       icon: '✍️', label: 'Freitext',        desc: 'Spieler tippen ihre Antwort, du bewertest' },
-  { type: 'estimation', icon: '⚖️', label: 'Schätzfrage',     desc: 'Das Team, das am nächsten dran ist, gewinnt' },
-  { type: 'buzzer',     icon: '🔔', label: 'Buzzer',          desc: 'Wer zuerst drückt, darf antworten' },
-  { type: 'step',       icon: '🪜', label: 'Stufen-Rätsel',   desc: 'Hinweise nacheinander – früh raten bringt mehr Punkte' },
-  { type: 'geo',        icon: '🗺️', label: 'Geo-Quiz',        desc: 'Pin auf der Karte setzen, Entfernung zählt' },
-  { type: 'order',      icon: '🔢', label: 'Reihenfolge',     desc: 'Einträge in die richtige Reihenfolge bringen' },
-  { type: 'zoom',       icon: '🔍', label: 'Bild-Zoom',       desc: 'Ein Ausschnitt zoomt langsam heraus – wer erkennt es zuerst?' },
-  { type: 'regatta',    icon: '🚣', label: 'Ruder-Regatta',   desc: 'Kurzes Action-Spiel: die Handys sind die Ruder' },
-  { type: 'glasen',     icon: '🔔', label: 'Glasen',          desc: 'Kurzes Spiel: blind bei genau 10 Sekunden stoppen' },
-  { type: 'quest',      icon: '🍾', label: 'Flaschenpost',    desc: 'Escape-Quest: Rätsel in Stages, eigene Runde' },
-  { type: 'round',      icon: '🎬', label: 'Neue Runde',      desc: 'Startfolie einer Runde – gliedert deinen Ablauf' },
-  { type: 'slide',      icon: '🖼️', label: 'Folie',           desc: 'Bild oder Text, z.B. Regeln oder Erklärung' },
-  { type: 'break',      icon: '⏸️', label: 'Zwischenstand',   desc: 'Zeigt allen das aktuelle Ranking' },
+  { type: 'multiple',   icon: '🔤', label: 'Multiple Choice', desc: '4 Antworten, eine davon ist richtig' , group: 'question' },
+  { type: 'text',       icon: '✍️', label: 'Freitext',        desc: 'Spieler tippen ihre Antwort, du bewertest' , group: 'question' },
+  { type: 'estimation', icon: '⚖️', label: 'Schätzfrage',     desc: 'Das Team, das am nächsten dran ist, gewinnt' , group: 'question' },
+  { type: 'buzzer',     icon: '🔔', label: 'Buzzer',          desc: 'Wer zuerst drückt, darf antworten' , group: 'question' },
+  { type: 'step',       icon: '🪜', label: 'Stufen-Rätsel',   desc: 'Hinweise nacheinander – früh raten bringt mehr Punkte' , group: 'question' },
+  { type: 'geo',        icon: '🗺️', label: 'Geo-Quiz',        desc: 'Pin auf der Karte setzen, Entfernung zählt' , group: 'question' },
+  { type: 'order',      icon: '🔢', label: 'Reihenfolge',     desc: 'Einträge in die richtige Reihenfolge bringen' , group: 'question' },
+  { type: 'zoom',       icon: '🔍', label: 'Bild-Zoom',       desc: 'Ein Ausschnitt zoomt langsam heraus – wer erkennt es zuerst?' , group: 'question' },
+  { type: 'regatta',    icon: '🚣', label: 'Ruder-Regatta',   desc: 'Kurzes Action-Spiel: die Handys sind die Ruder' , group: 'game' },
+  { type: 'glasen',     icon: '⏱️', label: 'Glasen',          desc: 'Kurzes Spiel: blind bei genau 10 Sekunden stoppen' , group: 'game' },
+  { type: 'quest',      icon: '🍾', label: 'Flaschenpost',    desc: 'Escape-Quest: Rätsel in Stages, eigene Runde' , group: 'game' },
+  { type: 'round',      icon: '🎬', label: 'Neue Runde',      desc: 'Startfolie einer Runde – gliedert deinen Ablauf' , group: 'slide' },
+  { type: 'slide',      icon: '🖼️', label: 'Folie',           desc: 'Bild oder Text, z.B. Regeln oder Erklärung' , group: 'slide' },
+  { type: 'break',      icon: '⏸️', label: 'Zwischenstand',   desc: 'Zeigt allen das aktuelle Ranking' , group: 'slide' },
 ];
 
+export const TYPE_GROUPS = [
+  { key: 'question', label: '❓ Quizfragen', desc: 'Klassische Fragen mit Antworten' },
+  { key: 'game',     label: '🎮 Games',      desc: 'Mini-Spiele – kurz zwischendurch oder als eigene Runde' },
+  { key: 'slide',    label: '🖼️ Folien & Ablauf', desc: 'Runden, Infos und Zwischenstände' },
+];
 export const getTypeInfo = (type) => QUESTION_TYPES.find(t => t.type === type) || QUESTION_TYPES[0];
 
 export const makeKey = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
