@@ -327,15 +327,24 @@ const levenshtein = (a, b) => {
 
 export const getAnswerAlternatives = (answers) => String(answers || '').split(/[|\n]/).map(s => s.trim()).filter(Boolean);
 
-export const isAnswerCorrect = (input, answers) => {
+// Toleranz bei Buchstaben: bis 4 Zeichen keine, bis 7 Zeichen 1 Fehler, bis 12 Zeichen 2, darüber 3.
+// Zahlen in der Lösung müssen IMMER exakt stimmen (auch in "Stage 3" oder "Apollo 11").
+// exact = true: nur Groß/klein, Umlaute, Leer- und Satzzeichen sind egal – keine Tippfehler.
+export const getAnswerTolerance = (len) => (len <= 4 ? 0 : len <= 7 ? 1 : len <= 12 ? 2 : 3);
+
+export const isAnswerCorrect = (input, answers, exact = false) => {
   const given = normalizeAnswer(input);
   if (!given) return false;
   return getAnswerAlternatives(answers).some(alt => {
     const want = normalizeAnswer(alt);
     if (!want) return false;
     if (given === want) return true;
-    if (/^[0-9]+$/.test(want) || /^[0-9]+$/.test(given)) return false; // Zahlen: exakt
-    const tol = want.length <= 3 ? 0 : want.length <= 6 ? 1 : want.length <= 10 ? 2 : 3;
-    return levenshtein(given, want) <= tol;
+    if (exact) return false;
+    const digits = (s) => s.replace(/[^0-9]/g, '');
+    if (digits(given) !== digits(want)) return false; // Zahlen müssen stimmen
+    const letters = (s) => s.replace(/[0-9]/g, '');
+    const lw = letters(want);
+    if (!lw) return false; // reine Zahl: schon oben exakt verglichen
+    return levenshtein(letters(given), lw) <= getAnswerTolerance(lw.length);
   });
 };

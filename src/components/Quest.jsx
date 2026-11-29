@@ -270,7 +270,7 @@ export function QuestPlayerView({ room, q, player, players }) {
 
   const check = () => {
     if (!riddle || timeUp || penaltyLeft > 0) return;
-    if (isAnswerCorrect(input, riddle.answers)) {
+    if (isAnswerCorrect(input, riddle.answers, !!riddle.exact)) {
       setFeedback('right'); vibrate(60);
       save({ solved: { ...(mine.solved || {}), [riddle.id]: Date.now() } });
       setTimeout(() => { setOpenId(null); setInput(''); setFeedback(null); }, 900);

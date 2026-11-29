@@ -507,7 +507,8 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
                             <div className="grid sm:grid-cols-[1fr_6rem] gap-3">
                               <div>
                                 <input className="w-full bg-white p-2.5 rounded-lg border-2 border-emerald-200 outline-none focus:border-emerald-500 font-bold" placeholder="Lösung (mehrere mit | trennen, z.B. Michel | St. Michaelis)" value={r.answers || ''} onChange={e => setStages(s => { s[si].riddles[ri].answers = e.target.value; return s; })} />
-                                <span className="text-[11px] text-slate-400">Groß/klein, Umlaute, Artikel & kleine Tippfehler sind egal. Zahlen müssen exakt stimmen.</span>
+                                <span className="text-[11px] text-slate-400">{r.exact ? 'Exakt: nur Groß/klein, Umlaute, Leer- & Satzzeichen sind egal – keine Tippfehler.' : 'Groß/klein, Umlaute, Artikel & kleine Tippfehler sind egal. Zahlen müssen immer exakt stimmen.'}</span>
+                                <label className="flex items-center gap-2 mt-1 text-xs font-bold text-slate-500 cursor-pointer"><input type="checkbox" checked={!!r.exact} onChange={e => setStages(s => { s[si].riddles[ri].exact = e.target.checked; return s; })} /> 🔒 Exakt prüfen (keine Tippfehler erlauben)</label>
                               </div>
                               <div className="flex items-center gap-1"><input type="number" min="0" max="20" className="w-14 bg-white p-2 rounded-lg border border-[#E6D6B8] text-center" value={r.points ?? 2} onChange={e => setStages(s => { s[si].riddles[ri].points = Math.max(0, parseInt(e.target.value) || 0); return s; })} /><span className="text-xs text-slate-500">Pkt</span></div>
                             </div>
