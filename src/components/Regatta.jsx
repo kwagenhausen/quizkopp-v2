@@ -261,15 +261,19 @@ export function RegattaPlayerView({ room, q, player, players }) {
   };
 
   // Takt-Ring: schrumpft auf den Zielkreis, genau im Takt ist er deckungsgleich
+  // Takt-Ring: ein Ring schrumpft auf den goldenen Zielkreis – genau beim Treffen ist der Taktschlag
   let ringScale = 1;
+  let onBeat = false;
   if (rhythm && clock.running) {
     const t = clock.elapsed;
-    const next = beats.find(b => b >= t);
-    const prevIdx = next === undefined ? beats.length - 1 : Math.max(0, beats.indexOf(next) - 1);
-    const prev = beats[prevIdx] ?? 0;
-    const span = Math.max(1, (next ?? prev + 600) - prev);
+    let ni = beats.findIndex(b => b >= t);
+    if (ni === -1) ni = beats.length - 1;
+    const next = beats[ni];
+    const prev = ni > 0 ? beats[ni - 1] : next - (beats[1] - beats[0] || 750);
+    const span = Math.max(1, next - prev);
     const frac = Math.min(1, Math.max(0, (t - prev) / span));
-    ringScale = 1.9 - 0.9 * frac;
+    ringScale = 1.75 - 0.75 * frac;            // von groß (außen) auf 1 (= Zielkreis)
+    onBeat = frac > 0.86 || (t - prev) < span * 0.1;
   }
 
   if (phase === 'done') {
@@ -301,20 +305,26 @@ export function RegattaPlayerView({ room, q, player, players }) {
         <span>🚣 {Math.floor(view.strokes)} Schläge</span>
         <span>{clock.running ? `${Math.max(0, Math.ceil(seconds - clock.elapsed / 1000))} s` : clock.over ? 'Ziel!' : ''}</span>
       </div>
-      <button onPointerDown={tap} disabled={!clock.running}
-        className="relative w-full aspect-square rounded-full flex items-center justify-center overflow-hidden active:scale-95 transition-transform"
-        style={{ background: '#14284B', boxShadow: '0 10px 0 #0E1D38', touchAction: 'manipulation' }}
-        aria-label="Rudern">
+      {/* Feste Größe & reine Inline-Stile: funktioniert auch auf iPhone/Safari zuverlässig */}
+      <div style={{ position: 'relative', width: 'min(86vw, 340px)', height: 'min(86vw, 340px)', margin: '0 auto' }}>
+        <button onPointerDown={tap} disabled={!clock.running} aria-label="Rudern"
+          style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', borderRadius: '50%', border: 'none', padding: 0, cursor: 'pointer',
+            background: onBeat ? '#1F3D6E' : '#14284B', boxShadow: '0 10px 0 #0E1D38', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent', transition: 'background 0.08s' }} />
         {rhythm && clock.running && (
           <>
-            <span className="absolute rounded-full border-[10px]" style={{ width: '58%', height: '58%', borderColor: 'rgba(212,161,42,0.45)' }}></span>
-            <span className="absolute rounded-full border-[6px]" style={{ width: '58%', height: '58%', borderColor: '#D4A12A', transform: `scale(${ringScale})` }}></span>
+            {/* Zielkreis */}
+            <div style={{ position: 'absolute', left: '50%', top: '50%', width: '56%', height: '56%', transform: 'translate(-50%, -50%)', borderRadius: '50%',
+              border: '10px solid #D4A12A', boxShadow: onBeat ? '0 0 30px 6px rgba(212,161,42,0.75)' : 'none', opacity: onBeat ? 1 : 0.55, pointerEvents: 'none', boxSizing: 'border-box' }} />
+            {/* wandernder Ring */}
+            <div style={{ position: 'absolute', left: '50%', top: '50%', width: '56%', height: '56%', transform: `translate(-50%, -50%) scale(${ringScale})`, borderRadius: '50%',
+              border: '6px solid #F4E9D4', pointerEvents: 'none', boxSizing: 'border-box' }} />
           </>
         )}
-        <span className="relative font-mono text-5xl text-[#F4E9D4]">
-          {clock.countdown > 0 ? clock.countdown : clock.over ? 'Ziel!' : 'RUDERN'}
-        </span>
-      </button>
+        <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none',
+          fontFamily: "'DM Serif Display', serif", fontSize: clock.countdown > 0 ? 96 : 34, color: '#F4E9D4', letterSpacing: '0.06em' }}>
+          {clock.countdown > 0 ? clock.countdown : clock.over ? 'Ziel!' : rhythm ? (onBeat ? 'JETZT!' : 'RUDERN') : 'RUDERN'}
+        </div>
+      </div>
       <div className="h-10 mt-6 text-xl font-bold" style={{ color: view.feedback === 'Aus dem Takt!' ? '#D93A2B' : '#B98A1C' }}>{clock.running ? view.feedback : clock.over ? 'Gleich kommt das Ergebnis …' : ''}</div>
     </div>
   );
