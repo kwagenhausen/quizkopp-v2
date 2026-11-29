@@ -75,16 +75,18 @@ const useRaceClock = (raceId, seconds) => {
 
 const Countdown = ({ value, dark = true }) => (
   <div className="absolute inset-0 z-20 flex items-center justify-center pointer-events-none">
-    <div key={value} className="font-mono text-[14rem] leading-none" style={{ color: dark ? '#D4A12A' : '#14284B', animation: 'qkPop .9s ease-out both', textShadow: '0 10px 30px rgba(0,0,0,0.35)' }}>{value}</div>
+    <div key={value} className="font-mono text-[11rem] leading-none" style={{ color: dark ? '#D4A12A' : '#14284B', animation: 'qkPop .9s ease-out both', textShadow: '0 10px 30px rgba(0,0,0,0.35)' }}>{value}</div>
     <style>{`@keyframes qkPop { from { transform: scale(1.6); opacity: 0; } 30% { opacity: 1; } to { transform: scale(1); opacity: 1; } }`}</style>
   </div>
 );
 
 // --- Bahnen mit Booten (Beamer) ---
 export const RaceLanes = ({ teams, target }) => {
-  const lane = teams.length > 8 ? 60 : teams.length > 5 ? 80 : 100;
+  // Bahnen füllen immer eine Mindesthöhe – auch bei nur 1–2 Teams ist genug "Wasser" für Countdown & Zielfoto da
+  const n = Math.max(1, teams.length);
+  const lane = Math.min(140, Math.max(n > 8 ? 60 : n > 5 ? 80 : 100, Math.floor(380 / n)));
   return (
-    <div className="relative rounded-3xl overflow-hidden border-4 border-[#14284B]">
+    <div className="relative rounded-3xl overflow-hidden border-4 border-[#14284B]" style={{ minHeight: 380, background: '#3F86C2' }}>
       {teams.map((t, i) => {
         const pos = Math.min(1, (t.avg || 0) / Math.max(1, target)) * 100;
         return (
@@ -181,10 +183,10 @@ export function RegattaHostView({ room, q, players, isBeamer, soundOn, onNext, i
         <RaceLanes teams={sorted} target={result ? Math.max(1, ...result.map(r => r.avg)) * 1.05 : target} />
         {phase === 'race' && clock.countdown > 0 && <Countdown value={clock.countdown} />}
         {phase === 'race' && clock.over && (
-          <div className="absolute inset-0 z-20 rounded-3xl flex flex-col items-center justify-center text-center" style={{ background: 'rgba(20,40,75,0.82)', backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)' }}>
-            <div className="text-7xl mb-4">🏁</div>
-            <div className="text-6xl text-[#F4E9D4]" style={{ fontFamily: "'DM Serif Display', serif" }}>Alle Boote im Ziel!</div>
-            <div className="text-2xl text-[#D4A12A] font-bold mt-3">📸 Das Zielfoto wird ausgewertet …</div>
+          <div className="absolute inset-0 z-20 rounded-3xl flex flex-col items-center justify-center text-center px-6 gap-3" style={{ background: 'rgba(20,40,75,0.9)', backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)' }}>
+            <div className="text-6xl leading-none">🏁</div>
+            <div className="text-5xl leading-tight text-[#F4E9D4]" style={{ fontFamily: "'DM Serif Display', serif" }}>Alle Boote im Ziel!</div>
+            <div className="text-xl text-[#D4A12A] font-bold">📸 Das Zielfoto wird ausgewertet …</div>
           </div>
         )}
       </div>
