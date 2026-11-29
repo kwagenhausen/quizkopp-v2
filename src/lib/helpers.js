@@ -34,11 +34,27 @@ export const toggleFullscreen = () => {
 export const fmtPts = (n) => (Math.round(n * 2) / 2).toLocaleString('de-DE');
 
 // --- SIEGERTREPPCHEN: Platz 3, 2, 1 nacheinander enthüllen ---
-export const getPodiumSize = (teams) => Math.min(3, teams.length);
+// Gleich viele Punkte = gleicher Platz (1, 1, 3 …). Aufs Treppchen kommen die Plätze 1–3,
+// geteilte Plätze stehen gemeinsam auf einer Stufe.
+export const getPodiumGroups = (teams) => {
+  const groups = [];
+  (teams || []).forEach(t => {
+    const rank = t.rank || 1;
+    if (rank > 3) return;
+    let g = groups.find(x => x.rank === rank);
+    if (!g) { g = { rank, teams: [] }; groups.push(g); }
+    g.teams.push(t);
+  });
+  return groups.sort((a, b) => a.rank - b.rank).slice(0, 3);
+};
+export const getPodiumSize = (teams) => getPodiumGroups(teams).length;
 
-export const isPlaceRevealed = (place, teamCount, step) => {
-  const k = Math.min(3, teamCount);
-  return place > k || place > k - step;
+// Wird dieser Platz schon gezeigt? (Enthüllt wird von der untersten Stufe nach oben)
+export const isRankRevealed = (rank, teams, step) => {
+  const groups = getPodiumGroups(teams);
+  const g = groups.findIndex(x => x.rank === rank);
+  if (g === -1) return true;
+  return g >= groups.length - step;
 };
 
 export const vibrate = (pattern) => { try { if (navigator.vibrate) navigator.vibrate(pattern); } catch (e) {} };
@@ -82,6 +98,8 @@ export const getSortedTeams = (players, room) => {
   });
 
   Object.values(teamsMap).forEach(t => { t.totalScore = t.playerScoreSum + t.estimationScore; t.style = getTeamStyle(t.name, players); });
+  const all = Object.values(teamsMap);
+  all.forEach(t => { t.rank = 1 + all.filter(o => o.totalScore > t.totalScore + 1e-9).length; }); // geteilte Plätze
   return Object.values(teamsMap).sort((a,b) => b.totalScore - a.totalScore);
 };
 

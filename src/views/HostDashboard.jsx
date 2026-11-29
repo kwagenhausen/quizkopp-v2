@@ -4,7 +4,7 @@ import { Bell, CheckCircle, ChevronLeft, ChevronRight, Clock, Download, Maximize
 import { GeoMap, MapErrorBoundary } from '../components/GeoMap';
 import { AnimatedRanking, Confetti, LifeRingTimer, Podium, QuizImage, RegattaRanking, ScaledStage, TeamAvatar, TextSlide, ZoomImage, useZoomProgress } from '../components/ui';
 import { db } from '../firebase';
-import { TEAM_STYLES, calculateDistance, countOrderCorrect, downloadCSV, fmtPts, getMediaType, getOrderItems, getOrderShuffle, getPlayerStyle, getPodiumSize, getQuestionNumber, getQuestionTotal, getRoundNumber, getSolutionText, getSortedTeams, getYouTubeEmbedUrl, isInfoItem, isManualGraded, isSlideLike, toggleFullscreen } from '../lib/helpers';
+import { TEAM_STYLES, calculateDistance, countOrderCorrect, downloadCSV, fmtPts, getMediaType, getOrderItems, getOrderShuffle, getPlayerStyle, getPodiumGroups, getPodiumSize, getQuestionNumber, getQuestionTotal, getRoundNumber, getSolutionText, getSortedTeams, getYouTubeEmbedUrl, isInfoItem, isManualGraded, isSlideLike, toggleFullscreen } from '../lib/helpers';
 import { preloadImages } from '../lib/images';
 import { getItemTitle, getTypeInfo } from '../lib/questionTypes';
 import { Sound } from '../lib/sound';
@@ -357,11 +357,11 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
       <h2 className="text-center text-6xl text-[#D4A12A] font-bold relative z-10">🏆 Siegerehrung</h2>
       <div className="relative z-10"><Podium teams={sortedTeams} step={podiumStep} /></div>
 
-      {sortedTeams.length > 3 && (
+      {sortedTeams.some(t => t.rank > Math.max(0, ...getPodiumGroups(sortedTeams).map(g => g.rank))) && (
         <div className="bg-[#FFFBF3] rounded-3xl border border-[#E6D6B8] shadow-sm p-6 space-y-2 relative z-10 max-w-3xl mx-auto">
-          {sortedTeams.slice(3).map((t, i) => (
+          {sortedTeams.filter(t => t.rank > Math.max(0, ...getPodiumGroups(sortedTeams).map(g => g.rank))).map((t, i) => (
             <div key={t.name} className="flex justify-between items-center px-4 py-2 rounded-xl bg-slate-50">
-              <span className="font-bold text-slate-600">{i + 4}. {t.name}</span>
+              <span className="font-bold text-slate-600">{t.rank}. {t.name}</span>
               <span className="font-mono font-bold text-[#D4A12A]">{fmtPts(t.totalScore)}</span>
             </div>
           ))}
@@ -370,7 +370,13 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
 
       {!isBeamer && !podiumDone && (
         <button onClick={podiumNext} className="w-full max-w-3xl mx-auto block bg-[#D4A12A] text-white py-6 rounded-3xl text-3xl font-bold shadow-xl hover:scale-[1.02] transition-all relative z-10">
-          {podiumSize - podiumStep === 1 ? '🥁 Und der Sieger ist …' : podiumSize - podiumStep === 2 ? '🥈 Platz 2 enthüllen' : '🥉 Platz 3 enthüllen'}
+          {(() => {
+            const groups = getPodiumGroups(sortedTeams);
+            const g = groups[podiumSize - podiumStep - 1];
+            if (!g) return 'Weiter';
+            if (g.rank === 1) return g.teams.length > 1 ? '🥁 Und die Sieger sind …' : '🥁 Und der Sieger ist …';
+            return `${g.rank === 2 ? '🥈' : '🥉'} Platz ${g.rank} enthüllen`;
+          })()}
         </button>
       )}
       {!isBeamer && podiumDone && <button onClick={()=>downloadCSV(players,room)} className="w-full bg-[#FFFBF3] border border-[#E6D6B8] py-6 rounded-3xl flex items-center justify-center gap-4 text-2xl font-bold mt-12 shadow-md text-[#14284B] relative z-10"><Download size={32}/> Excel-Export (CSV)</button>}
@@ -833,7 +839,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
                 <div key={t.name} className="bg-slate-50 rounded-xl border border-[#EFE3CC] shadow-sm overflow-hidden" style={{ borderLeft: `6px solid ${t.style.color}` }}>
                   <div className="flex justify-between items-center p-4 bg-[#F8EFDF]/50">
                     <span className="font-bold flex items-center gap-3 text-[#14284B] min-w-0">
-                      <span className="text-slate-400 text-sm">{index + 1}.</span>
+                      <span className="text-slate-400 text-sm">{t.rank}.</span>
                       <TeamAvatar style={t.style} size="sm" />
                       <span className="truncate">{t.name}</span>
                     </span>

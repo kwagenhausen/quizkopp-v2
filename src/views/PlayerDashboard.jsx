@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, CheckCircle, Clock, Pause, Play, Trophy } from 'lucide-react';
 import { GeoMap, MapErrorBoundary } from '../components/GeoMap';
 import { Confetti, LifeRingTimer, QuizImage, TeamAvatar, ZoomImage, useZoomProgress } from '../components/ui';
-import { calculateDistance, countOrderCorrect, getMediaType, getOrderItems, getOrderShuffle, getPlayerStyle, getPodiumSize, getQuestionNumber, getRoundNumber, getSortedTeams, isInfoItem, isManualGraded, isPlaceRevealed, isSlideLike, vibrate } from '../lib/helpers';
+import { calculateDistance, countOrderCorrect, getMediaType, getOrderItems, getOrderShuffle, getPlayerStyle, getPodiumSize, getQuestionNumber, getRoundNumber, getSortedTeams, isInfoItem, isManualGraded, isRankRevealed, isSlideLike, vibrate } from '../lib/helpers';
 import { FitStage, SlideCanvas, getSlideLayout } from '../components/Slides';
 import { RegattaPlayerView } from '../components/Regatta';
 
@@ -62,10 +62,11 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
   if (room.status === 'finished') {
     const myTeamId = player.team && player.team.trim() !== "" ? player.team.trim() : player.name;
     const myTeam = sortedTeams.find(t => t.name === myTeamId);
-    const myRank = sortedTeams.findIndex(t => t.name === myTeamId) + 1;
+    const myRank = myTeam?.rank || 0;
+    const shared = myRank > 0 && sortedTeams.filter(t => t.rank === myRank).length > 1;
     
     const podiumStepP = room.podiumStep ?? getPodiumSize(sortedTeams);
-    if (myRank > 0 && !isPlaceRevealed(myRank, sortedTeams.length, podiumStepP)) {
+    if (myRank > 0 && !isRankRevealed(myRank, sortedTeams, podiumStepP)) {
       return (
         <div className="text-center py-20 bg-[#FFFBF3] rounded-3xl border border-[#E6D6B8] shadow-xl max-w-sm mx-auto text-[#14284B]">
           <div className="text-6xl mb-6 animate-bounce">🥁</div>
@@ -86,7 +87,7 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
             <div className="text-6xl font-bold text-[#D4A12A]">{myTeam?.totalScore || 0}</div>
         </div>
 
-        <div className="text-xl font-bold text-emerald-500 bg-emerald-50 inline-block px-6 py-3 rounded-full border border-emerald-100 mb-6 relative z-10">Dein Team-Platz: {myRank}</div>
+        <div className="text-xl font-bold text-emerald-500 bg-emerald-50 inline-block px-6 py-3 rounded-full border border-emerald-100 mb-6 relative z-10">Dein Team-Platz: {myRank}{shared ? ' (geteilt)' : ''}</div>
         
         <div className="border-t border-[#EFE3CC] pt-6 relative z-10">
             <p className="text-sm text-slate-400">Deine persönlichen Punkte</p>
@@ -133,7 +134,7 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
   if (q.type === 'break') {
     const myTeamId = player.team && player.team.trim() !== "" ? player.team.trim() : player.name;
     const myTeam = sortedTeams.find(t => t.name === myTeamId);
-    const myRank = sortedTeams.findIndex(t => t.name === myTeamId) + 1;
+    const myRank = sortedTeams.find(t => t.name === myTeamId)?.rank || 0;
     
     return (
       <div className="text-center py-16 bg-[#FFFBF3] rounded-3xl border border-[#E6D6B8] shadow-xl max-w-md mx-auto text-[#14284B]">

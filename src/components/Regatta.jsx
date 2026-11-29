@@ -142,13 +142,18 @@ export function RegattaHostView({ room, q, players, isBeamer, soundOn, onNext, i
     await updateDoc(doc(db, 'rooms', room.id), { teamScores, [`regattaHistory.${idx}`]: res, regattaPhase: 'done' });
   };
 
-  // Der Host beendet das Rennen automatisch (kurze Nachspielzeit, damit alle letzten Schläge ankommen)
+  // Kein automatisches Auswerten: Nach dem Rennen kurz durchatmen, dann zeigst DU das Ergebnis (Knopf, Klicker oder Enter)
+  useEffect(() => { finishing.current = false; }, [room.regattaRaceId]);
   useEffect(() => {
-    if (isBeamer || phase !== 'race') return;
-    finishing.current = false;
-    const t = setTimeout(finish, REGATTA_COUNTDOWN_MS + seconds * 1000 + 2000);
-    return () => clearTimeout(t);
-  }, [phase, room.regattaRaceId]);
+    if (isBeamer || phase !== 'race' || !clock.over) return;
+    const onKey = (e) => {
+      const tag = (e.target?.tagName || '').toLowerCase();
+      if (e.repeat || tag === 'input' || tag === 'textarea') return;
+      if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); finish(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isBeamer, phase, clock.over]);
 
   const sorted = result ? [...teams].sort((a, b) => (result.find(r => r.name === a.name)?.place || 99) - (result.find(r => r.name === b.name)?.place || 99)) : teams;
   const left = Math.max(0, Math.ceil(seconds - Math.max(0, clock.elapsed) / 1000));
@@ -175,6 +180,13 @@ export function RegattaHostView({ room, q, players, isBeamer, soundOn, onNext, i
       <div className="relative">
         <RaceLanes teams={sorted} target={result ? Math.max(1, ...result.map(r => r.avg)) * 1.05 : target} />
         {phase === 'race' && clock.countdown > 0 && <Countdown value={clock.countdown} />}
+        {phase === 'race' && clock.over && (
+          <div className="absolute inset-0 z-20 rounded-3xl flex flex-col items-center justify-center text-center" style={{ background: 'rgba(20,40,75,0.82)', backdropFilter: 'blur(6px)', WebkitBackdropFilter: 'blur(6px)' }}>
+            <div className="text-7xl mb-4">🏁</div>
+            <div className="text-6xl text-[#F4E9D4]" style={{ fontFamily: "'DM Serif Display', serif" }}>Alle Boote im Ziel!</div>
+            <div className="text-2xl text-[#D4A12A] font-bold mt-3">📸 Das Zielfoto wird ausgewertet …</div>
+          </div>
+        )}
       </div>
 
       {phase === 'done' && result && (
@@ -193,7 +205,7 @@ export function RegattaHostView({ room, q, players, isBeamer, soundOn, onNext, i
       {!isBeamer && (
         <div className="flex gap-4">
           {phase === 'ready' && <button onClick={start} className="flex-1 bg-[#D4A12A] text-white py-6 rounded-3xl text-3xl font-bold shadow-xl">🚣 Start!</button>}
-          {phase === 'race' && clock.over && <button onClick={finish} className="flex-1 bg-[#14284B] text-white py-6 rounded-3xl text-2xl font-bold shadow-xl">Rennen auswerten</button>}
+          {phase === 'race' && clock.over && <button onClick={finish} className="flex-1 bg-[#D4A12A] text-white py-6 rounded-3xl text-3xl font-bold shadow-xl">🏁 Ergebnis zeigen</button>}
           {phase === 'done' && <button onClick={onNext} className="flex-1 bg-emerald-500 text-white py-6 rounded-3xl text-3xl font-bold shadow-xl">{isLastQuestion ? 'Zur Siegerehrung' : 'Weiter'}</button>}
         </div>
       )}

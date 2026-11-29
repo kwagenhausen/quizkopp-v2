@@ -1,7 +1,7 @@
 import React from 'react';
 import { Clock, Play, Trophy } from 'lucide-react';
 import { Confetti, QuizImage } from '../components/ui';
-import { getMediaType, getQuestionNumber, getRoundNumber, getSortedTeams, isPlaceRevealed, isSlideLike } from '../lib/helpers';
+import { getMediaType, getQuestionNumber, getRoundNumber, getSortedTeams, isRankRevealed, isSlideLike } from '../lib/helpers';
 import { FitStage, SlideCanvas } from '../components/Slides';
 
 export function ObserverDashboard({ room, players }) {
@@ -24,11 +24,11 @@ export function ObserverDashboard({ room, players }) {
         
         <div className="mt-6 space-y-4 relative z-10 px-4">
             <h3 className="font-bold text-slate-400 uppercase tracking-widest text-sm mb-2">Top 3 Teams</h3>
-            {sortedTeams.slice(0, 3).map((t, i) => !isPlaceRevealed(i + 1, sortedTeams.length, room.podiumStep ?? 3) ? (
-                <div key={t.name} className="flex justify-center items-center p-3 rounded-xl border border-dashed border-[#DCC7A0] text-slate-400 font-bold animate-pulse">🥁 Platz {i + 1} …</div>
+            {sortedTeams.filter(t => t.rank <= 3).map((t, i) => !isRankRevealed(t.rank, sortedTeams, room.podiumStep ?? 3) ? (
+                <div key={t.name} className="flex justify-center items-center p-3 rounded-xl border border-dashed border-[#DCC7A0] text-slate-400 font-bold animate-pulse">🥁 Platz {t.rank} …</div>
             ) : (
-                <div key={t.name} className={`flex justify-between items-center p-3 rounded-xl border ${i===0 ? 'bg-yellow-50 border-[#D4A12A]' : 'bg-slate-50 border-[#EFE3CC]'}`}>
-                    <span className="font-bold">{i+1}. {t.name}</span>
+                <div key={t.name} className={`flex justify-between items-center p-3 rounded-xl border ${t.rank === 1 ? 'bg-yellow-50 border-[#D4A12A]' : 'bg-slate-50 border-[#EFE3CC]'}`}>
+                    <span className="font-bold">{t.rank}. {t.name}</span>
                     <span className="text-[#D4A12A] font-bold">{t.totalScore} Pkt</span>
                 </div>
             ))}
@@ -64,9 +64,9 @@ export function ObserverDashboard({ room, players }) {
         <p className="mb-8 text-lg font-medium text-slate-500 px-6">Zeit zum Durchatmen!</p>
         <div className="space-y-3 px-6 text-left">
             <h3 className="font-bold text-slate-400 uppercase tracking-widest text-sm mb-2 text-center">Aktuelle Top 3</h3>
-            {sortedTeams.slice(0, 3).map((t, i) => (
+            {sortedTeams.filter(t => t.rank <= 3).map((t, i) => (
                 <div key={t.name} className="flex justify-between items-center bg-slate-50 p-3 rounded-xl border border-[#EFE3CC]">
-                    <span className="font-bold text-slate-600">{i+1}. {t.name}</span>
+                    <span className="font-bold text-slate-600">{t.rank}. {t.name}</span>
                     <span className="text-[#D4A12A] font-bold">{t.totalScore} Pkt</span>
                 </div>
             ))}

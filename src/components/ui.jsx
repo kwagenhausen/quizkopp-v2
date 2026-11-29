@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ImageIcon, Upload, X } from 'lucide-react';
-import { ZOOM_DEFAULT_SECONDS, fmtPts, getZoomScale, isPlaceRevealed } from '../lib/helpers';
+import { ZOOM_DEFAULT_SECONDS, fmtPts, getPodiumGroups, getZoomScale } from '../lib/helpers';
 import { getImageFromClipboard, isFsImage, uploadQuizImage, useResolvedImage } from '../lib/images';
 import { QUESTION_TYPES } from '../lib/questionTypes';
 
@@ -182,7 +182,7 @@ export const AnimatedRanking = ({ teams, previous = [] }) => {
               <div className="absolute inset-y-0 left-0 transition-all ease-out" style={{ width: `${pct}%`, transitionDuration: '1400ms', backgroundColor: t.style ? `${t.style.color}${lead ? '55' : '30'}` : '#E0F2FE' }} />
               <div className="relative h-full flex items-center justify-between px-5 gap-4">
                 <span className="text-2xl font-bold text-[#14284B] flex items-center gap-3 min-w-0">
-                  <span className="w-10 text-slate-400 flex-shrink-0">{idx + 1}.</span>
+                  <span className="w-10 text-slate-400 flex-shrink-0">{moved ? t.rank : idx + 1}.</span>
                   <TeamAvatar style={t.style} size="md" />
                   <span className="truncate">{lead && '👑 '}{t.name}</span>
                 </span>
@@ -199,32 +199,42 @@ export const AnimatedRanking = ({ teams, previous = [] }) => {
   );
 };
 
+const PODIUM_STYLE = {
+  1: { bg: 'bg-gradient-to-b from-amber-300 to-amber-500', medal: '🥇' },
+  2: { bg: 'bg-gradient-to-b from-slate-300 to-slate-400', medal: '🥈' },
+  3: { bg: 'bg-gradient-to-b from-orange-300 to-orange-500', medal: '🥉' },
+};
+const PODIUM_HEIGHT = ['h-64', 'h-48', 'h-36']; // nach Stufe (oben, Mitte, unten)
+
 export const Podium = ({ teams, step }) => {
-  const order = [2, 1, 3].filter(pl => pl <= teams.length);
-  const style = {
-    1: { h: 'h-64', bg: 'bg-gradient-to-b from-amber-300 to-amber-500', medal: '🥇' },
-    2: { h: 'h-48', bg: 'bg-gradient-to-b from-slate-300 to-slate-400', medal: '🥈' },
-    3: { h: 'h-36', bg: 'bg-gradient-to-b from-orange-300 to-orange-500', medal: '🥉' },
-  };
+  const groups = getPodiumGroups(teams);
+  const k = groups.length;
+  const order = k === 1 ? [0] : k === 2 ? [1, 0] : [1, 0, 2]; // Mitte = höchste Stufe
   return (
     <div className="flex items-end justify-center gap-4 md:gap-8">
-      {order.map(place => {
-        const t = teams[place - 1];
-        const shown = isPlaceRevealed(place, teams.length, step);
-        const st = style[place];
+      {order.map(g => {
+        const group = groups[g];
+        const shown = g >= k - step;
+        const st = PODIUM_STYLE[group.rank] || PODIUM_STYLE[3];
+        const n = group.teams.length;
         return (
-          <div key={place} className="flex flex-col items-center w-40 md:w-60">
-            <div className={`mb-4 text-center transition-all duration-700 ${shown ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 translate-y-8 scale-75'}`}>
-              <div className="relative inline-block mb-3">
-                {t.style ? <TeamAvatar style={t.style} size="xl" /> : <span className="text-6xl">{st.medal}</span>}
-                {t.style && <span className="absolute -top-3 -right-3 text-5xl">{st.medal}</span>}
-              </div>
-              <div className="text-2xl md:text-3xl font-black text-[#14284B] break-words">{t.name}</div>
-              <div className="font-mono text-3xl font-bold text-[#D4A12A]">{fmtPts(t.totalScore)}</div>
-              <div className="text-xs text-slate-400 mt-1">{t.players.map(pp => pp.name).join(', ')}</div>
+          <div key={group.rank} className="flex flex-col items-center" style={{ width: `${Math.max(1, n) * 15}rem` }}>
+            <div className={`mb-4 flex items-end justify-center gap-6 transition-all duration-700 ${shown ? 'opacity-100 translate-y-0 scale-100' : 'opacity-0 translate-y-8 scale-75'}`}>
+              {group.teams.map(t => (
+                <div key={t.name} className="text-center w-56">
+                  <div className="relative inline-block mb-3">
+                    {t.style ? <TeamAvatar style={t.style} size="xl" /> : <span className="text-6xl">{st.medal}</span>}
+                    {t.style && <span className="absolute -top-3 -right-3 text-5xl">{st.medal}</span>}
+                  </div>
+                  <div className="text-2xl md:text-3xl font-black text-[#14284B] break-words">{t.name}</div>
+                  <div className="font-mono text-3xl font-bold text-[#D4A12A]">{fmtPts(t.totalScore)}</div>
+                  <div className="text-xs text-slate-400 mt-1">{t.players.map(pp => pp.name).join(', ')}</div>
+                </div>
+              ))}
             </div>
-            <div className={`w-full ${st.h} ${st.bg} rounded-t-3xl flex items-start justify-center pt-4 text-7xl font-black text-white shadow-xl`}>
-              {shown ? place : '?'}
+            <div className={`w-full ${PODIUM_HEIGHT[g]} ${st.bg} rounded-t-3xl flex flex-col items-center justify-start pt-4 text-white shadow-xl`}>
+              <span className="text-7xl font-black leading-none">{shown ? group.rank : '?'}</span>
+              {shown && n > 1 && <span className="text-sm font-black tracking-widest mt-2 opacity-90">GETEILTER PLATZ</span>}
             </div>
           </div>
         );
@@ -424,7 +434,7 @@ export const RegattaRanking = ({ teams, previous = [] }) => {
         return (
           <div key={t.name} className="flex items-stretch" style={{ height: lane, background: i % 2 ? '#4A90C8' : '#3F86C2', borderBottom: '2px dashed rgba(255,255,255,0.35)' }}>
             <div className="flex items-center gap-3 px-4 flex-shrink-0" style={{ width: 300, background: '#14284B', color: '#F4E9D4' }}>
-              <span className="font-mono text-2xl w-8" style={{ color: '#D4A12A' }}>{i + 1}.</span>
+              <span className="font-mono text-2xl w-8" style={{ color: '#D4A12A' }}>{t.rank || i + 1}.</span>
               <TeamAvatar style={t.style} size={lane < 80 ? 'sm' : 'md'} />
               <span className="min-w-0">
                 <b className="block text-lg leading-tight truncate">{t.name}</b>
