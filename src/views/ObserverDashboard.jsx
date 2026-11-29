@@ -37,6 +37,16 @@ export function ObserverDashboard({ room, players }) {
     );
   }
 
+  if (q.type === 'regatta') {
+    return (
+      <div className="text-center py-14 bg-[#FFFBF3] rounded-3xl border border-[#E6D6B8] shadow-xl max-w-md mx-auto px-6">
+        <div className="text-6xl mb-4">🚣</div>
+        <h2 className="text-3xl mb-2">Ruder-Regatta</h2>
+        <p className="text-slate-500">Schau nach vorne – die Boote sind unterwegs!</p>
+      </div>
+    );
+  }
+
   if (isSlideLike(q)) {
     return (
       <div className="bg-[#FFFBF3] rounded-3xl border border-[#E6D6B8] shadow-xl max-w-md mx-auto p-3">

@@ -398,7 +398,7 @@ export const LifeRingTimer = ({ timeLeft = 0, total = 0, paused = false, size = 
 };
 
 // --- ZWISCHENSTAND ALS REGATTA: Team-Boote segeln zum Leuchtturm ---
-const Boat = ({ color }) => (
+export const Boat = ({ color }) => (
   <svg width="96" height="76" viewBox="0 0 120 94" aria-hidden="true">
     <path d="M58 6 L58 62 L18 62 Z" fill="#FFFFFF" />
     <path d="M64 14 L64 62 L98 62 Z" fill={color} />

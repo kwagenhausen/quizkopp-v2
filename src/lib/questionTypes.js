@@ -12,6 +12,7 @@ export const QUESTION_TYPES = [
   { type: 'geo',        icon: '🗺️', label: 'Geo-Quiz',        desc: 'Pin auf der Karte setzen, Entfernung zählt' },
   { type: 'order',      icon: '🔢', label: 'Reihenfolge',     desc: 'Einträge in die richtige Reihenfolge bringen' },
   { type: 'zoom',       icon: '🔍', label: 'Bild-Zoom',       desc: 'Ein Ausschnitt zoomt langsam heraus – wer erkennt es zuerst?' },
+  { type: 'regatta',    icon: '🚣', label: 'Ruder-Regatta',   desc: 'Action-Runde: die Handys sind die Ruder' },
   { type: 'round',      icon: '🎬', label: 'Neue Runde',      desc: 'Startfolie einer Runde – gliedert deinen Ablauf' },
   { type: 'slide',      icon: '🖼️', label: 'Folie',           desc: 'Bild oder Text, z.B. Regeln oder Erklärung' },
   { type: 'break',      icon: '⏸️', label: 'Zwischenstand',   desc: 'Zeigt allen das aktuelle Ranking' },
@@ -51,6 +52,7 @@ export const applyTypeDefaults = (q, type) => {
   }
   if (type === 'slide' && !n.slideLayout) n.slideLayout = n.imgUrl ? 'image' : 'title';
   if (type === 'multiple' && !(n.options && n.options.length === 4)) n.options = ['', '', '', ''];
+  if (type === 'regatta') { n.regattaMode = n.regattaMode || 'rhythm'; n.regattaSeconds = n.regattaSeconds || 20; if (!n.q) n.q = 'Ruder-Regatta'; }
   if (type === 'order' && !(n.orderItems && n.orderItems.length >= 3)) n.orderItems = ['', '', '', ''];
   if (type === 'zoom') {
     n.zoomX = n.zoomX ?? 50; n.zoomY = n.zoomY ?? 50; n.zoomStart = n.zoomStart || 6;
@@ -65,6 +67,7 @@ export const getItemTitle = (q) => {
   if (q.type === 'break') return 'Zwischenstand';
   if (q.type === 'slide') return getLayoutInfo(getSlideLayout(q)).label;
   if (q.type === 'round') return 'Neue Runde';
+  if (q.type === 'regatta') return 'Ruder-Regatta';
   return 'Neue Frage';
 };
 

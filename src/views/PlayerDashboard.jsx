@@ -4,6 +4,7 @@ import { GeoMap, MapErrorBoundary } from '../components/GeoMap';
 import { Confetti, LifeRingTimer, QuizImage, TeamAvatar, ZoomImage, useZoomProgress } from '../components/ui';
 import { calculateDistance, countOrderCorrect, getMediaType, getOrderItems, getOrderShuffle, getPlayerStyle, getPodiumSize, getQuestionNumber, getRoundNumber, getSortedTeams, isInfoItem, isManualGraded, isPlaceRevealed, isSlideLike, vibrate } from '../lib/helpers';
 import { FitStage, SlideCanvas, getSlideLayout } from '../components/Slides';
+import { RegattaPlayerView } from '../components/Regatta';
 
 export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUseJoker }) {
   const q = room.questions[room.currentQuestionIndex];
@@ -95,6 +96,8 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
     );
   }
   
+  if (q.type === 'regatta') return <RegattaPlayerView room={room} q={q} player={player} players={players} />;
+
   if (isSlideLike(q)) {
     const lay = getSlideLayout(q);
     return (

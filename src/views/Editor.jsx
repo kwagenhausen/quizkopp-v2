@@ -442,6 +442,28 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
             );
           })()}
 
+          {q.type === 'regatta' && (
+            <div className="space-y-4">
+              <div>
+                <FieldLabel>Modus</FieldLabel>
+                <div className="grid sm:grid-cols-2 gap-2">
+                  {[['rhythm', '🥁 Im Takt rudern', 'Ein Ring pulsiert im Ruder-Takt (wird zum Ende schneller). Nur saubere Schläge zählen voll, Hämmern bremst.'], ['speed', '⚡ So schnell wie möglich', 'Jeder Tipp ist ein Ruderschlag – schnelle Daumen gewinnen.']].map(([k, label, desc]) => (
+                    <button key={k} onClick={() => updateItem(q._key, { regattaMode: k })} className={`text-left p-4 rounded-2xl border-2 transition-all ${(q.regattaMode || 'rhythm') === k ? 'border-[#D4A12A] bg-amber-50' : 'border-[#E6D6B8] bg-[#FFFBF3] hover:border-[#C9A96A]'}`}>
+                      <div className="font-bold text-[#14284B]">{label}</div>
+                      <div className="text-xs text-slate-500 mt-1 leading-snug">{desc}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex items-center gap-3">
+                <FieldLabel>⏱ Dauer</FieldLabel>
+                <input type="number" min="10" max="60" className="w-24 bg-slate-50 p-2 rounded-lg border border-[#E6D6B8] text-center" value={q.regattaSeconds || 20} onChange={e => updateItem(q._key, { regattaSeconds: Math.min(60, Math.max(10, parseInt(e.target.value) || 20)) })} />
+                <span className="text-xs text-slate-400">Sekunden (10–60)</span>
+              </div>
+              <p className="text-sm text-slate-500 bg-slate-50 rounded-xl p-4">🚣 Du startest das Rennen auf dem Beamer mit „Start!“, dann läuft ein 3-2-1-Countdown. Pro Team zählt der Durchschnitt aller Ruderer. Platz 1–3 bekommen 3, 2 und 1 Punkt fürs Team.</p>
+            </div>
+          )}
+
           {q.type === 'break' && (
             <p className="text-sm text-slate-500 bg-slate-50 rounded-xl p-4">Auf dem Beamer erscheint das aktuelle Team-Ranking, auf den Handys der eigene Platz.</p>
           )}

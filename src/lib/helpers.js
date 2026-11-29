@@ -13,7 +13,7 @@ export const calculateDistance = (lat1, lon1, lat2, lon2) => {
 };
 
 // --- HELFER: FOLIEN & NUMMERIERUNG ---
-export const isInfoItem = (q) => q?.type === 'break' || q?.type === 'slide' || q?.type === 'round';
+export const isInfoItem = (q) => q?.type === 'break' || q?.type === 'slide' || q?.type === 'round' || q?.type === 'regatta'; // Regatta: Action-Runde ohne Antworten
 
 export const isSlideLike = (q) => q?.type === 'slide' || q?.type === 'round';
 
