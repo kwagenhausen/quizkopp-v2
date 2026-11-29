@@ -5,6 +5,8 @@ import { Confetti, LifeRingTimer, QuizImage, TeamAvatar, ZoomImage, useZoomProgr
 import { calculateDistance, countOrderCorrect, getMediaType, getOrderItems, getOrderShuffle, getPlayerStyle, getPodiumSize, getQuestionNumber, getRoundNumber, getSortedTeams, isInfoItem, isManualGraded, isRankRevealed, isSlideLike, vibrate } from '../lib/helpers';
 import { FitStage, SlideCanvas, getSlideLayout } from '../components/Slides';
 import { RegattaPlayerView } from '../components/Regatta';
+import { QuestPlayerView } from '../components/Quest';
+import { GlasenPlayerView } from '../components/Glasen';
 
 export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUseJoker }) {
   const q = room.questions[room.currentQuestionIndex];
@@ -98,6 +100,8 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
   }
   
   if (q.type === 'regatta') return <RegattaPlayerView room={room} q={q} player={player} players={players} />;
+  if (q.type === 'quest') return <QuestPlayerView room={room} q={q} player={player} players={players} />;
+  if (q.type === 'glasen') return <GlasenPlayerView room={room} q={q} player={player} players={players} />;
 
   if (isSlideLike(q)) {
     const lay = getSlideLayout(q);

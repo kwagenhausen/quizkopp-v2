@@ -1,0 +1,388 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { doc, updateDoc } from 'firebase/firestore';
+import { db } from '../firebase';
+import { QuizImage, TeamAvatar } from './ui';
+import { getTeamId, getTeamStyle, isAnswerCorrect, vibrate } from '../lib/helpers';
+import { Sound } from '../lib/sound';
+
+// --- FLASCHENPOST: Escape-Quest in Stages ---
+// Pro Stage mehrere Rätsel in freier Reihenfolge; erst wenn alle gelöst sind, öffnet sich die nächste Stage.
+// Der Fortschritt gehört dem TEAM: mehrere Geräte eines Teams teilen ihn automatisch.
+
+export const QUEST_BONUS = [3, 2, 1]; // Bonus für die schnellsten Teams, die alles gelöst haben
+
+export const makeRiddle = () => ({ id: Math.random().toString(36).slice(2, 9), title: '', text: '', imgUrl: '', answers: '', hint: '', points: 2 });
+export const makeStage = (n = 1) => ({ name: `Stage ${n}`, riddles: [makeRiddle(), makeRiddle()] });
+
+export const getQuestStages = (q) => (q?.questStages || []).map((st, si) => ({
+  name: (st.name || '').trim() || `Stage ${si + 1}`,
+  riddles: (st.riddles || [])
+    .filter(r => (r.answers || '').trim())
+    .map((r, ri) => ({ ...r, id: r.id || `${si}-${ri}`, title: (r.title || '').trim() || `Rätsel ${ri + 1}`, points: Number(r.points) > 0 ? Number(r.points) : 0 })),
+})).filter(st => st.riddles.length > 0);
+
+export const getQuestMs = (q) => Math.max(1, Number(q?.questMinutes) || 10) * 60 * 1000;
+const hintMode = (q) => q?.questHintMode || 'time';
+const hintSeconds = (q) => Math.max(5, Number(q?.questHintSeconds) || 30);
+const hintPoints = (q) => Math.max(0, Number(q?.questHintPoints) || 1);
+
+const fmtClock = (ms) => {
+  const s = Math.max(0, Math.ceil(ms / 1000));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+};
+
+// Fortschritt eines Teams aus den Daten aller Team-Geräte zusammenführen
+export const getTeamQuestState = (room, players, teamId, q) => {
+  const stages = getQuestStages(q);
+  const solved = {};
+  const hints = {};
+  let penaltyUntil = 0;
+  (players || []).filter(p => getTeamId(p) === teamId && p.quest && p.quest.questId === room.questId).forEach(p => {
+    Object.entries(p.quest.solved || {}).forEach(([id, ts]) => { if (!solved[id] || ts < solved[id]) solved[id] = ts; });
+    Object.keys(p.quest.hints || {}).forEach(id => { hints[id] = true; });
+    penaltyUntil = Math.max(penaltyUntil, p.quest.penaltyUntil || 0);
+  });
+  const all = stages.flatMap(st => st.riddles);
+  const solvedCount = all.filter(r => solved[r.id]).length;
+  let stageIdx = stages.findIndex(st => st.riddles.some(r => !solved[r.id]));
+  const done = all.length > 0 && stageIdx === -1;
+  if (stageIdx === -1) stageIdx = stages.length;
+  const finishedAt = done ? Math.max(...all.map(r => solved[r.id])) : null;
+  return { stages, solved, hints, penaltyUntil, solvedCount, total: all.length, stageIdx, done, finishedAt };
+};
+
+export const computeQuestResults = (room, players, q) => {
+  const teamIds = [...new Set((players || []).map(p => getTeamId(p)))];
+  const rows = teamIds.map(id => {
+    const st = getTeamQuestState(room, players, id, q);
+    const all = st.stages.flatMap(s => s.riddles);
+    const riddlePoints = all.filter(r => st.solved[r.id]).reduce((sum, r) => sum + r.points, 0);
+    const hintCount = Object.keys(st.hints).length;
+    const hintDeduction = hintMode(q) === 'points' ? hintCount * hintPoints(q) : 0;
+    return { name: id, solved: st.solvedCount, total: st.total, riddlePoints, hintCount, hintDeduction, done: st.done, time: st.done ? st.finishedAt - room.questStartedAt : null };
+  });
+  // Bonus für die schnellsten Finisher (gleiche Zeit = gleicher Platz)
+  const finishers = rows.filter(r => r.done).sort((a, b) => a.time - b.time);
+  rows.forEach(r => {
+    r.bonus = 0;
+    if (r.done && q?.questBonus !== false) {
+      const place = finishers.filter(f => f.time < r.time).length;
+      r.bonus = QUEST_BONUS[place] || 0;
+    }
+    r.points = Math.max(0, r.riddlePoints - r.hintDeduction + r.bonus);
+  });
+  rows.sort((a, b) => b.points - a.points || b.solved - a.solved || (a.time ?? Infinity) - (b.time ?? Infinity));
+  rows.forEach(r => { r.place = 1 + rows.filter(o => o.points > r.points).length; });
+  return rows;
+};
+
+const useNow = (active, interval = 500) => {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    if (!active) return;
+    const id = setInterval(() => setNow(Date.now()), interval);
+    return () => clearInterval(id);
+  }, [active, interval]);
+  return now;
+};
+
+// --- Seekarte für den Beamer ---
+const SeaMap = ({ stages, teams }) => {
+  const points = stages.length + 1; // Hafen + je Stage eine Insel (letzte = Schatz)
+  const rowH = 40;
+  const height = Math.max(260, 150 + teams.length * rowH);
+  return (
+    <div className="relative rounded-3xl overflow-hidden border-4 border-[#14284B]" style={{ height, background: '#3F86C2' }}>
+      <div className="absolute left-0 right-0" style={{ top: 70, height: 0, borderTop: '4px dashed rgba(255,255,255,0.5)', marginLeft: '6%', marginRight: '6%' }} />
+      {Array.from({ length: points }).map((_, i) => {
+        const left = 6 + (88 * i) / Math.max(1, points - 1);
+        const last = i === points - 1;
+        return (
+          <div key={i} className="absolute flex flex-col items-center" style={{ left: `${left}%`, top: 30, transform: 'translateX(-50%)' }}>
+            <div className="w-20 h-20 rounded-full flex items-center justify-center text-4xl shadow-lg" style={{ background: i === 0 ? '#14284B' : '#F4E9D4', border: '4px solid #14284B' }}>
+              {i === 0 ? '⚓' : last ? '💰' : '🏝️'}
+            </div>
+            <div className="mt-1 text-xs font-black tracking-wider text-white bg-[#14284B] px-2 py-0.5 rounded">{i === 0 ? 'START' : last ? 'SCHATZ' : stages[i - 1]?.name?.toUpperCase()}</div>
+          </div>
+        );
+      })}
+      {teams.map((t, i) => {
+        // Position: fertige Stages + Anteil der aktuellen Stage
+        const st = t.state;
+        const cur = st.stages[st.stageIdx];
+        const partial = cur ? cur.riddles.filter(r => st.solved[r.id]).length / cur.riddles.length : 0;
+        const pos = st.done ? points - 1 : Math.min(points - 1, st.stageIdx + partial);
+        const left = 6 + (88 * pos) / Math.max(1, points - 1);
+        return (
+          <div key={t.name} className="absolute flex items-center gap-2" style={{ left: `${left}%`, top: 140 + i * rowH, transform: 'translateX(-50%)', transition: 'left 1.2s ease-out' }}>
+            <TeamAvatar style={t.style} size="sm" />
+            <span className="text-xs font-bold text-white bg-[#14284B]/80 px-2 py-0.5 rounded whitespace-nowrap">{t.name} · {st.solvedCount}/{st.total}{st.done ? ' 🎉' : ''}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+};
+
+// --- BEAMER / HOST ---
+export function QuestHostView({ room, q, players, isBeamer, soundOn, onNext, isLastQuestion, footer }) {
+  const idx = room.currentQuestionIndex;
+  const result = room.questHistory?.[idx] || null;
+  const phase = result ? 'done' : room.questPhase === 'running' ? 'running' : 'ready';
+  const stages = getQuestStages(q);
+  const total = stages.reduce((s, st) => s + st.riddles.length, 0);
+  const now = useNow(phase === 'running');
+  const left = phase === 'running' ? getQuestMs(q) - (now - (room.questStartedAt || now)) : getQuestMs(q);
+  const timeUp = phase === 'running' && left <= 0;
+  const latest = useRef({ room, players });
+  latest.current = { room, players };
+  const finishing = useRef(false);
+
+  const teamIds = [...new Set((players || []).map(p => getTeamId(p)))];
+  const teams = teamIds.map(id => ({ name: id, style: getTeamStyle(id, players), state: getTeamQuestState(room, players, id, q) }))
+    .sort((a, b) => b.state.solvedCount - a.state.solvedCount || (a.state.finishedAt ?? Infinity) - (b.state.finishedAt ?? Infinity));
+  const allDone = teams.length > 0 && teams.every(t => t.state.done);
+
+  const start = () => updateDoc(doc(db, 'rooms', room.id), { questPhase: 'running', questStartedAt: Date.now(), questId: `${idx}-${Date.now()}` });
+  const finish = async () => {
+    const { room: r, players: ps } = latest.current;
+    if (finishing.current || r.questHistory?.[idx]) return;
+    finishing.current = true;
+    const res = computeQuestResults(r, ps, q);
+    const teamScores = { ...(r.teamScores || {}) };
+    res.forEach(x => { if (x.points) teamScores[x.name] = (teamScores[x.name] || 0) + x.points; });
+    await updateDoc(doc(db, 'rooms', r.id), { teamScores, [`questHistory.${idx}`]: res, questPhase: 'done' });
+  };
+  useEffect(() => { finishing.current = false; }, [room.questId]);
+
+  // Sound: Start, jede gelöste Stage, Zeit um
+  const prevSolved = useRef(null);
+  const solvedSum = teams.reduce((s, t) => s + t.state.solvedCount, 0);
+  useEffect(() => {
+    if (soundOn && phase === 'running' && prevSolved.current !== null && solvedSum > prevSolved.current) Sound.pop();
+    prevSolved.current = solvedSum;
+  }, [solvedSum]);
+  useEffect(() => { if (soundOn && timeUp) Sound.timeUp(); }, [timeUp]);
+  useEffect(() => { if (soundOn && phase === 'done') Sound.fanfare(true); }, [phase]);
+
+  // Klicker/Tastatur: nach Ablauf der Zeit (oder wenn alle fertig sind) Ergebnis zeigen
+  useEffect(() => {
+    if (isBeamer || phase !== 'running' || !(timeUp || allDone)) return;
+    const onKey = (e) => {
+      const tag = (e.target?.tagName || '').toLowerCase();
+      if (e.repeat || tag === 'input' || tag === 'textarea') return;
+      if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key)) { e.preventDefault(); finish(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isBeamer, phase, timeUp, allDone]);
+
+  return (
+    <div className="max-w-6xl mx-auto py-6 space-y-6">
+      <div className="flex flex-wrap items-end justify-between gap-6">
+        <div>
+          <div className="inline-flex bg-[#14284B] text-[#F4E9D4] rounded-full px-5 py-2 text-sm font-black tracking-[0.15em]">🍾 FLASCHENPOST · {stages.length} STAGES · {total} RÄTSEL</div>
+          <h2 className="text-6xl mt-3">{q.q || 'Die Flaschenpost'}</h2>
+          {q.note && phase === 'ready' && <p className="text-xl text-slate-500 mt-2 whitespace-pre-line">{q.note}</p>}
+        </div>
+        <div className={`font-mono text-7xl px-8 py-3 rounded-3xl ${timeUp ? 'bg-[#D93A2B] text-white' : left < 60000 && phase === 'running' ? 'bg-[#14284B] text-[#D93A2B] animate-pulse' : 'bg-[#14284B] text-[#D4A12A]'}`}>
+          {phase === 'done' ? '🏁' : fmtClock(left)}
+        </div>
+      </div>
+
+      {phase === 'ready' && (
+        <div className="bg-[#FFFBF3] border border-[#E6D6B8] rounded-3xl p-6 text-lg text-[#14284B] font-semibold space-y-1">
+          <div>📱 Löst die Rätsel auf euren Handys. In jeder Stage wählt ihr frei, welches Rätsel ihr angeht – erst wenn alle gelöst sind, geht's zur nächsten Insel.</div>
+          <div>💡 Hinweise: {hintMode(q) === 'none' ? 'gibt es diesmal nicht.' : hintMode(q) === 'points' ? `kosten ${hintPoints(q)} Punkt(e).` : `kosten ${hintSeconds(q)} Sekunden Sperre.`}</div>
+          <div>🏆 Punkte pro gelöstem Rätsel{q.questBonus !== false ? ' · Bonus 3/2/1 für die schnellsten Teams, die alles schaffen' : ''}.</div>
+        </div>
+      )}
+
+      {phase !== 'done' && <SeaMap stages={stages} teams={teams} />}
+
+      {phase === 'done' && result && (
+        <div className="bg-[#FFFBF3] border border-[#E6D6B8] rounded-3xl overflow-hidden">
+          <div className="grid grid-cols-[3rem_1fr_6rem_6rem_6rem_6rem] gap-2 px-6 py-3 bg-[#14284B] text-[#F4E9D4] text-xs font-black tracking-widest">
+            <span>PLATZ</span><span>TEAM</span><span className="text-center">GELÖST</span><span className="text-center">ZEIT</span><span className="text-center">BONUS</span><span className="text-right">PUNKTE</span>
+          </div>
+          {result.map(r => (
+            <div key={r.name} className="grid grid-cols-[3rem_1fr_6rem_6rem_6rem_6rem] gap-2 px-6 py-3 items-center border-t border-[#EFE3CC] text-[#14284B]">
+              <span className="text-2xl">{r.place <= 3 ? ['🥇', '🥈', '🥉'][r.place - 1] : `${r.place}.`}</span>
+              <span className="flex items-center gap-3 font-bold text-lg min-w-0"><TeamAvatar style={getTeamStyle(r.name, players)} size="sm" /><span className="truncate">{r.name}</span></span>
+              <span className="text-center font-bold">{r.solved}/{r.total}</span>
+              <span className="text-center">{r.done ? fmtClock(r.time) : '–'}</span>
+              <span className="text-center">{r.bonus ? `+${r.bonus}` : '–'}{r.hintDeduction ? <span className="block text-xs text-[#D93A2B]">−{r.hintDeduction} Hinweise</span> : null}</span>
+              <span className="text-right font-mono text-3xl text-[#D4A12A]">+{r.points}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {!isBeamer && (
+        <div className="flex gap-4">
+          {phase === 'ready' && <button onClick={start} disabled={total === 0} className="flex-1 bg-[#D4A12A] text-white py-6 rounded-3xl text-3xl font-bold shadow-xl disabled:opacity-40">🍾 Flaschenpost öffnen!</button>}
+          {phase === 'running' && (timeUp || allDone) && <button onClick={finish} className="flex-1 bg-[#D4A12A] text-white py-6 rounded-3xl text-3xl font-bold shadow-xl">🏁 Ergebnis zeigen</button>}
+          {phase === 'running' && !timeUp && !allDone && <button onClick={() => { if (window.confirm('Quest jetzt vorzeitig beenden und auswerten?')) finish(); }} className="px-6 py-4 rounded-2xl border border-[#E6D6B8] text-slate-500 font-bold">Vorzeitig beenden</button>}
+          {phase === 'done' && <button onClick={onNext} className="flex-1 bg-emerald-500 text-white py-6 rounded-3xl text-3xl font-bold shadow-xl">{isLastQuestion ? 'Zur Siegerehrung' : 'Weiter'}</button>}
+        </div>
+      )}
+      {total === 0 && !isBeamer && <p className="text-[#D93A2B] font-bold">⚠️ Diese Flaschenpost hat noch keine Rätsel mit Lösung – bitte im Editor ergänzen.</p>}
+      {footer}
+    </div>
+  );
+}
+
+// --- HANDY ---
+export function QuestPlayerView({ room, q, player, players }) {
+  const idx = room.currentQuestionIndex;
+  const result = room.questHistory?.[idx] || null;
+  const phase = result ? 'done' : room.questPhase === 'running' ? 'running' : 'ready';
+  const teamId = getTeamId(player);
+  const st = getTeamQuestState(room, players, teamId, q);
+  const now = useNow(phase === 'running');
+  const left = phase === 'running' ? getQuestMs(q) - (now - (room.questStartedAt || now)) : getQuestMs(q);
+  const timeUp = left <= 0;
+  const penaltyLeft = Math.max(0, st.penaltyUntil - now);
+  const [openId, setOpenId] = useState(null);
+  const [input, setInput] = useState('');
+  const [feedback, setFeedback] = useState(null); // 'wrong' | 'right'
+  const [celebrate, setCelebrate] = useState(null);
+  const prevStage = useRef(st.stageIdx);
+
+  useEffect(() => { setOpenId(null); setInput(''); setFeedback(null); }, [room.questId]);
+  useEffect(() => {
+    if (phase === 'running' && st.stageIdx > prevStage.current) {
+      setCelebrate(st.done ? 'done' : st.stages[st.stageIdx]?.name || 'next');
+      vibrate([80, 60, 160]);
+      setOpenId(null);
+      const t = setTimeout(() => setCelebrate(null), 2600);
+      prevStage.current = st.stageIdx;
+      return () => clearTimeout(t);
+    }
+    prevStage.current = st.stageIdx;
+  }, [st.stageIdx]);
+
+  const mine = player.quest && player.quest.questId === room.questId ? player.quest : { questId: room.questId, solved: {}, hints: {}, penaltyUntil: 0 };
+  const save = (patch) => updateDoc(doc(db, 'players', player.id), { quest: { ...mine, ...patch, questId: room.questId } }).catch(() => {});
+
+  const stage = st.stages[st.stageIdx];
+  const riddle = stage?.riddles.find(r => r.id === openId) || null;
+
+  const check = () => {
+    if (!riddle || timeUp || penaltyLeft > 0) return;
+    if (isAnswerCorrect(input, riddle.answers)) {
+      setFeedback('right'); vibrate(60);
+      save({ solved: { ...(mine.solved || {}), [riddle.id]: Date.now() } });
+      setTimeout(() => { setOpenId(null); setInput(''); setFeedback(null); }, 900);
+    } else {
+      setFeedback('wrong'); vibrate(200);
+    }
+  };
+  const buyHint = () => {
+    if (!riddle || st.hints[riddle.id]) return;
+    const msg = hintMode(q) === 'points' ? `Hinweis kostet ${hintPoints(q)} Punkt(e). Anzeigen?` : `Hinweis anzeigen? Danach könnt ihr ${hintSeconds(q)} Sekunden keine Antwort abgeben.`;
+    if (!window.confirm(msg)) return;
+    save({ hints: { ...(mine.hints || {}), [riddle.id]: true }, ...(hintMode(q) === 'time' ? { penaltyUntil: Date.now() + hintSeconds(q) * 1000 } : {}) });
+  };
+
+  const card = 'bg-[#FFFBF3] rounded-3xl border border-[#E6D6B8] shadow-xl max-w-md mx-auto';
+
+  if (phase === 'ready') {
+    return (
+      <div className={`${card} text-center py-12 px-6`}>
+        <div className="text-6xl mb-4">🍾</div>
+        <h2 className="text-3xl mb-3">{q.q || 'Die Flaschenpost'}</h2>
+        <p className="text-slate-500">{st.stages.length} Stages · {st.total} Rätsel · {Math.round(getQuestMs(q) / 60000)} Minuten</p>
+        <p className="text-sm text-slate-400 mt-4">Gleich wird die Flaschenpost geöffnet …</p>
+      </div>
+    );
+  }
+
+  if (phase === 'done') {
+    const mineRes = result.find(r => r.name === teamId);
+    return (
+      <div className={`${card} text-center py-12 px-6`}>
+        <div className="text-6xl mb-4">{mineRes && mineRes.place <= 3 ? ['🥇', '🥈', '🥉'][mineRes.place - 1] : '🍾'}</div>
+        <h2 className="text-3xl mb-2">{mineRes ? `Platz ${mineRes.place}` : 'Quest beendet'}</h2>
+        {mineRes && <p className="text-slate-500 text-lg">{mineRes.solved}/{mineRes.total} Rätsel gelöst · +{mineRes.points} Punkte</p>}
+      </div>
+    );
+  }
+
+  if (celebrate) {
+    return (
+      <div className={`${card} text-center py-16 px-6`}>
+        <div className="text-7xl mb-4">{celebrate === 'done' ? '💰' : '🏝️'}</div>
+        <h2 className="text-3xl mb-2">{celebrate === 'done' ? 'Schatz gefunden!' : 'Insel erreicht!'}</h2>
+        <p className="text-slate-500 text-lg">{celebrate === 'done' ? 'Ihr habt die Flaschenpost geknackt!' : `Weiter geht's: ${celebrate}`}</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-md mx-auto space-y-4 text-[#14284B]">
+      <div className="flex items-center justify-between bg-[#14284B] text-[#F4E9D4] rounded-2xl px-4 py-3">
+        <span className="text-sm font-black tracking-widest">{st.done ? 'GESCHAFFT!' : `${(stage?.name || '').toUpperCase()} · ${st.stageIdx + 1}/${st.stages.length}`}</span>
+        <span className={`font-mono text-2xl ${left < 60000 ? 'text-[#D93A2B]' : 'text-[#D4A12A]'}`}>{fmtClock(left)}</span>
+      </div>
+      <div className="h-2 rounded-full bg-[#E6D6B8] overflow-hidden"><div className="h-full bg-[#D4A12A] transition-all" style={{ width: `${st.total ? (st.solvedCount / st.total) * 100 : 0}%` }} /></div>
+
+      {st.done && (
+        <div className={`${card} text-center py-12 px-6`}>
+          <div className="text-6xl mb-3">💰</div>
+          <h2 className="text-3xl">Schatz gefunden!</h2>
+          <p className="text-slate-500 mt-2">Alle {st.total} Rätsel gelöst – wartet auf die Auswertung.</p>
+        </div>
+      )}
+
+      {!st.done && timeUp && (
+        <div className={`${card} text-center py-12 px-6`}>
+          <div className="text-6xl mb-3">⏰</div>
+          <h2 className="text-3xl">Zeit abgelaufen!</h2>
+          <p className="text-slate-500 mt-2">{st.solvedCount} von {st.total} Rätseln gelöst – gleich kommt die Auswertung.</p>
+        </div>
+      )}
+
+      {!st.done && !timeUp && !riddle && stage && (
+        <div className="space-y-3">
+          <p className="text-sm text-slate-500 text-center">Wählt ein Rätsel – die Reihenfolge ist euch überlassen.</p>
+          {stage.riddles.map((r, i) => {
+            const solved = !!st.solved[r.id];
+            return (
+              <button key={r.id} onClick={() => !solved && (setOpenId(r.id), setInput(''), setFeedback(null))} disabled={solved}
+                className={`w-full text-left flex items-center gap-4 p-4 rounded-2xl border-2 transition-all ${solved ? 'bg-emerald-50 border-emerald-300' : 'bg-[#FFFBF3] border-[#E6D6B8] active:scale-[0.98]'}`}>
+                <span className={`w-11 h-11 rounded-xl flex items-center justify-center font-black text-lg flex-shrink-0 ${solved ? 'bg-emerald-500 text-white' : 'bg-[#14284B] text-[#D4A12A]'}`}>{solved ? '✓' : i + 1}</span>
+                <span className="flex-1 min-w-0"><b className="block truncate">{r.title}</b><span className="text-xs text-slate-400">{solved ? 'Gelöst' : `${r.points} Punkt${r.points === 1 ? '' : 'e'}`}{st.hints[r.id] ? ' · Hinweis genutzt' : ''}</span></span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {!st.done && !timeUp && riddle && (
+        <div className={`${card} p-5 space-y-4`}>
+          <button onClick={() => { setOpenId(null); setFeedback(null); }} className="text-sm font-bold text-slate-400">← Alle Rätsel dieser Stage</button>
+          <h3 className="text-2xl" style={{ fontFamily: "'DM Serif Display', serif" }}>{riddle.title}</h3>
+          {riddle.imgUrl && <QuizImage src={riddle.imgUrl} className="w-full max-h-64 object-contain rounded-xl bg-white" placeholderClassName="w-full h-40 rounded-xl bg-slate-100 animate-pulse" />}
+          {riddle.text && <p className="text-lg leading-relaxed whitespace-pre-line">{riddle.text}</p>}
+          {st.hints[riddle.id] && riddle.hint && <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-sm"><b>💡 Hinweis:</b> {riddle.hint}</div>}
+          {st.solved[riddle.id] ? (
+            <div className="bg-emerald-50 border border-emerald-300 rounded-xl p-4 text-center font-bold text-emerald-700">✓ Schon gelöst</div>
+          ) : (
+            <>
+              <input value={input} onChange={e => { setInput(e.target.value); setFeedback(null); }} onKeyDown={e => { if (e.key === 'Enter') check(); }}
+                disabled={penaltyLeft > 0} placeholder={penaltyLeft > 0 ? `Gesperrt – noch ${Math.ceil(penaltyLeft / 1000)} s` : 'Eure Lösung …'}
+                className={`w-full p-4 rounded-xl border-2 text-lg outline-none ${feedback === 'wrong' ? 'border-[#D93A2B] bg-red-50' : feedback === 'right' ? 'border-emerald-500 bg-emerald-50' : 'border-[#E6D6B8] bg-white focus:border-[#D4A12A]'}`} />
+              {feedback === 'wrong' && <p className="text-[#D93A2B] font-bold text-center">Leider nicht – versucht es nochmal!</p>}
+              {feedback === 'right' && <p className="text-emerald-600 font-bold text-center">✓ Richtig!</p>}
+              <button onClick={check} disabled={penaltyLeft > 0 || !input.trim()} className="w-full bg-[#D4A12A] text-white py-4 rounded-2xl font-bold text-lg disabled:opacity-40">🔓 Prüfen</button>
+              {hintMode(q) !== 'none' && riddle.hint && !st.hints[riddle.id] && (
+                <button onClick={buyHint} className="w-full text-sm font-bold text-slate-500 py-2">💡 Hinweis holen ({hintMode(q) === 'points' ? `−${hintPoints(q)} Pkt` : `${hintSeconds(q)} s Sperre`})</button>
+              )}
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

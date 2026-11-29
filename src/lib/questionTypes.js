@@ -1,6 +1,7 @@
 import { getBaseQuestionTemplate, getMediaType, getOrderItems, getSlideTemplate, isInfoItem, isSlideLike } from './helpers';
 import { isFsImage } from './images';
 import { getLayoutInfo, getSlideBullets, getSlideLayout } from '../components/Slides';
+import { makeStage } from '../components/Quest';
 
 // --- EDITOR: TYPEN, VORLAGEN & PRÜFUNG ---
 export const QUESTION_TYPES = [
@@ -12,7 +13,9 @@ export const QUESTION_TYPES = [
   { type: 'geo',        icon: '🗺️', label: 'Geo-Quiz',        desc: 'Pin auf der Karte setzen, Entfernung zählt' },
   { type: 'order',      icon: '🔢', label: 'Reihenfolge',     desc: 'Einträge in die richtige Reihenfolge bringen' },
   { type: 'zoom',       icon: '🔍', label: 'Bild-Zoom',       desc: 'Ein Ausschnitt zoomt langsam heraus – wer erkennt es zuerst?' },
-  { type: 'regatta',    icon: '🚣', label: 'Ruder-Regatta',   desc: 'Action-Runde: die Handys sind die Ruder' },
+  { type: 'regatta',    icon: '🚣', label: 'Ruder-Regatta',   desc: 'Kurzes Action-Spiel: die Handys sind die Ruder' },
+  { type: 'glasen',     icon: '🔔', label: 'Glasen',          desc: 'Kurzes Spiel: blind bei genau 10 Sekunden stoppen' },
+  { type: 'quest',      icon: '🍾', label: 'Flaschenpost',    desc: 'Escape-Quest: Rätsel in Stages, eigene Runde' },
   { type: 'round',      icon: '🎬', label: 'Neue Runde',      desc: 'Startfolie einer Runde – gliedert deinen Ablauf' },
   { type: 'slide',      icon: '🖼️', label: 'Folie',           desc: 'Bild oder Text, z.B. Regeln oder Erklärung' },
   { type: 'break',      icon: '⏸️', label: 'Zwischenstand',   desc: 'Zeigt allen das aktuelle Ranking' },
@@ -52,6 +55,13 @@ export const applyTypeDefaults = (q, type) => {
   }
   if (type === 'slide' && !n.slideLayout) n.slideLayout = n.imgUrl ? 'image' : 'title';
   if (type === 'multiple' && !(n.options && n.options.length === 4)) n.options = ['', '', '', ''];
+  if (type === 'glasen') { n.glasenTarget = n.glasenTarget || 10; n.glasenVisible = n.glasenVisible ?? 3; if (!n.q) n.q = 'Glasen'; }
+  if (type === 'quest') {
+    n.questMinutes = n.questMinutes || 10; n.questHintMode = n.questHintMode || 'time'; n.questHintSeconds = n.questHintSeconds || 30; n.questHintPoints = n.questHintPoints || 1;
+    n.questBonus = n.questBonus ?? true;
+    if (!n.questStages || !n.questStages.length) n.questStages = [makeStage(1), makeStage(2), makeStage(3)];
+    if (!n.q) n.q = 'Die Flaschenpost';
+  }
   if (type === 'regatta') { n.regattaMode = n.regattaMode || 'rhythm'; n.regattaSeconds = n.regattaSeconds || 20; if (!n.q) n.q = 'Ruder-Regatta'; }
   if (type === 'order' && !(n.orderItems && n.orderItems.length >= 3)) n.orderItems = ['', '', '', ''];
   if (type === 'zoom') {
@@ -68,6 +78,8 @@ export const getItemTitle = (q) => {
   if (q.type === 'slide') return getLayoutInfo(getSlideLayout(q)).label;
   if (q.type === 'round') return 'Neue Runde';
   if (q.type === 'regatta') return 'Ruder-Regatta';
+  if (q.type === 'glasen') return 'Glasen';
+  if (q.type === 'quest') return 'Die Flaschenpost';
   return 'Neue Frage';
 };
 
@@ -91,6 +103,11 @@ export const getWarnings = (q) => {
   if (q.type === 'round' && !(q.q || '').trim()) w.push('Name der Runde fehlt');
   if (q.type === 'order' && getOrderItems(q).length < 3) w.push('Mindestens 3 Einträge eintragen');
   if (q.type === 'zoom' && !q.imgUrl) w.push('Bild fehlt');
+  if (q.type === 'quest') {
+    const riddles = (q.questStages || []).flatMap(st => st.riddles || []);
+    if (!riddles.some(r => (r.answers || '').trim())) w.push('Noch kein Rätsel mit Lösung');
+    else if (riddles.some(r => (r.text || '').trim() && !(r.answers || '').trim())) w.push('Mindestens ein Rätsel hat noch keine Lösung (wird übersprungen)');
+  }
   if (getMediaType(q.imgUrl) === 'image' && q.imgUrl && !isFsImage(q.imgUrl) && !/^(https?:|\/|data:)/i.test(q.imgUrl)) w.push('Der Medien-Link sieht ungültig aus');
   return w;
 };

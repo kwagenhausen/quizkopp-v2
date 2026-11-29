@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { doc, updateDoc } from 'firebase/firestore';
 import { db } from '../firebase';
 import { Boat, LifeRingTimer, TeamAvatar } from './ui';
-import { getTeamId, getTeamStyle, vibrate } from '../lib/helpers';
+import { fmtPts, getTeamId, getTeamStyle, vibrate } from '../lib/helpers';
 import { Sound } from '../lib/sound';
 
 // --- RUDER-REGATTA ---
@@ -39,9 +39,11 @@ export const getRegattaTeams = (room, players) => {
   const teams = {};
   (players || []).forEach(p => {
     const id = getTeamId(p);
-    if (!teams[id]) teams[id] = { name: id, members: 0, strokes: 0, style: getTeamStyle(id, players) };
+    if (!teams[id]) teams[id] = { name: id, members: 0, strokes: 0, rowers: [], style: getTeamStyle(id, players) };
     teams[id].members += 1;
-    if (p.regatta && p.regatta.raceId === raceId) teams[id].strokes += Number(p.regatta.strokes) || 0;
+    const s = p.regatta && p.regatta.raceId === raceId ? Number(p.regatta.strokes) || 0 : 0;
+    teams[id].strokes += s;
+    teams[id].rowers.push({ name: p.name, strokes: Math.floor(s), perfect: p.regatta && p.regatta.raceId === raceId ? p.regatta.perfect || 0 : 0 });
   });
   return Object.values(teams).map(t => ({ ...t, avg: t.members ? t.strokes / t.members : 0 }));
 };
@@ -50,7 +52,7 @@ export const computeRegattaResults = (room, players) => {
   const teams = getRegattaTeams(room, players).sort((a, b) => b.avg - a.avg);
   return teams.map(t => {
     const place = teams.filter(x => x.avg > t.avg + 1e-9).length + 1; // Gleichstand = gleicher Platz
-    return { name: t.name, avg: Math.round(t.avg * 10) / 10, place, points: t.avg > 0 ? (REGATTA_POINTS[place - 1] || 0) : 0 };
+    return { name: t.name, avg: Math.round(t.avg * 10) / 10, place, points: t.avg > 0 ? (REGATTA_POINTS[place - 1] || 0) : 0, rowers: t.rowers.sort((a, b) => b.strokes - a.strokes) };
   });
 };
 
@@ -192,13 +194,23 @@ export function RegattaHostView({ room, q, players, isBeamer, soundOn, onNext, i
       </div>
 
       {phase === 'done' && result && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          {result.filter(r => r.points > 0).map(r => (
-            <div key={r.name} className="bg-[#FFFBF3] border-2 border-[#D4A12A] rounded-2xl p-4 flex items-center gap-4">
-              <span className="text-4xl">{['🥇', '🥈', '🥉'][r.place - 1]}</span>
-              <TeamAvatar style={getTeamStyle(r.name, players)} size="md" />
-              <span className="flex-1 font-bold text-[#14284B] text-lg truncate">{r.name}</span>
-              <span className="font-mono text-3xl text-[#D4A12A]">+{r.points}</span>
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+          {result.map(r => (
+            <div key={r.name} className={`bg-[#FFFBF3] border-2 rounded-2xl p-4 ${r.points > 0 ? 'border-[#D4A12A]' : 'border-[#E6D6B8]'}`}>
+              <div className="flex items-center gap-4">
+                <span className="text-4xl w-12">{r.points > 0 ? ['🥇', '🥈', '🥉'][r.place - 1] : `${r.place}.`}</span>
+                <TeamAvatar style={getTeamStyle(r.name, players)} size="md" />
+                <span className="flex-1 font-bold text-[#14284B] text-lg truncate">{r.name}</span>
+                <span className="font-mono text-3xl text-[#D4A12A]">{r.points > 0 ? `+${r.points}` : ''}</span>
+              </div>
+              {(r.rowers || []).length > 0 && (
+                <div className="mt-3 pt-3 border-t border-[#EFE3CC] space-y-1 text-sm text-[#14284B]">
+                  {(r.rowers || []).map(w => (
+                    <div key={w.name} className="flex justify-between"><span>🚣 {w.name}</span><span className="font-bold">{w.strokes} Schläge{q.regattaMode !== 'speed' && w.perfect ? ` · ${w.perfect} im Takt` : ''}</span></div>
+                  ))}
+                  {(r.rowers || []).length > 1 && <div className="flex justify-between text-slate-400"><span>Team-Schnitt</span><span>{fmtPts(r.avg)}</span></div>}
+                </div>
+              )}
             </div>
           ))}
         </div>
@@ -312,6 +324,7 @@ export function RegattaPlayerView({ room, q, player, players }) {
         <div className="text-6xl mb-4">{mine && mine.place <= 3 && mine.points ? ['🥇', '🥈', '🥉'][mine.place - 1] : '🚣'}</div>
         <h2 className="text-3xl mb-2">{mine ? `Platz ${mine.place}!` : 'Regatta beendet'}</h2>
         {mine && <p className="text-slate-500 text-lg">{mine.points ? `+${mine.points} Punkte für ${myTeam}` : 'Diesmal ohne Punkte – nächstes Mal!'}</p>}
+        {(() => { const me = mine && (mine.rowers || []).find(w => w.name === player.name); return me ? <p className="text-[#B98A1C] font-bold text-xl mt-3">🚣 Du hast {me.strokes} Schläge gerudert{q.regattaMode !== 'speed' && me.perfect ? ` (${me.perfect} im Takt)` : ''}</p> : null; })()}
       </div>
     );
   }

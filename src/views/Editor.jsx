@@ -9,6 +9,7 @@ import { uploadQuizImage } from '../lib/images';
 import { DEFAULT_GEO, QUESTION_TYPES, applyTypeDefaults, createItem, getItemTitle, getTypeInfo, getWarnings, makeKey, withKey } from '../lib/questionTypes';
 import { EditorPreview } from './EditorPreview';
 import { SLIDE_LAYOUTS, SLIDE_THEMES, getSlideLayout } from '../components/Slides';
+import { makeRiddle, makeStage } from '../components/Quest';
 
 export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
   const [title, setTitle] = useState(initialQuiz ? initialQuiz.title : '');
@@ -442,6 +443,94 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
             );
           })()}
 
+          {q.type === 'glasen' && (
+            <div className="space-y-4">
+              <div className="grid sm:grid-cols-2 gap-4">
+                <div>
+                  <FieldLabel>🎯 Zielzeit</FieldLabel>
+                  <div className="flex items-center gap-2"><input type="number" min="3" max="60" className="w-24 bg-slate-50 p-2 rounded-lg border border-[#E6D6B8] text-center" value={q.glasenTarget || 10} onChange={e => updateItem(q._key, { glasenTarget: Math.min(60, Math.max(3, parseInt(e.target.value) || 10)) })} /><span className="text-sm text-slate-500">Sekunden</span></div>
+                </div>
+                <div>
+                  <FieldLabel>👀 Uhr sichtbar für</FieldLabel>
+                  <div className="flex items-center gap-2"><input type="number" min="0" max="20" className="w-24 bg-slate-50 p-2 rounded-lg border border-[#E6D6B8] text-center" value={q.glasenVisible ?? 3} onChange={e => updateItem(q._key, { glasenVisible: Math.max(0, parseInt(e.target.value) || 0) })} /><span className="text-sm text-slate-500">Sekunden, danach blind</span></div>
+                </div>
+              </div>
+              <p className="text-sm text-slate-500 bg-slate-50 rounded-xl p-4">🔔 Du gibst das Spiel frei, jedes Team startet und stoppt seine Uhr selbst – ein Versuch pro Gerät. Bei mehreren Geräten zählt der beste Versuch des Teams. Die drei Teams, die am nächsten dran sind, bekommen 3, 2 und 1 Punkt.</p>
+            </div>
+          )}
+
+          {q.type === 'quest' && (() => {
+            const stages = q.questStages || [];
+            // immer auf dem neuesten Stand ändern (z.B. wenn ein Bild-Upload erst später fertig wird)
+            const setStages = (fn) => setQs(prev => prev.map(x => x._key === q._key ? { ...x, questStages: fn(JSON.parse(JSON.stringify(x.questStages || []))) } : x));
+            return (
+              <div className="space-y-5">
+                <div>
+                  <FieldLabel>Einleitung (optional, steht auf dem Beamer)</FieldLabel>
+                  <textarea className="w-full bg-slate-50 p-3 rounded-xl border border-[#E6D6B8] text-[#14284B] resize-none h-16 outline-none focus:border-[#D4A12A]" placeholder="z.B. Eine Flaschenpost ist angespült worden – könnt ihr ihr Geheimnis lüften?" value={q.note || ''} onChange={e => updateItem(q._key, { note: e.target.value })} />
+                </div>
+                <div className="grid sm:grid-cols-3 gap-4 bg-slate-50 rounded-2xl p-4">
+                  <div>
+                    <FieldLabel>⏱ Zeitlimit</FieldLabel>
+                    <div className="flex items-center gap-2"><input type="number" min="1" max="90" className="w-20 bg-white p-2 rounded-lg border border-[#E6D6B8] text-center" value={q.questMinutes || 10} onChange={e => updateItem(q._key, { questMinutes: Math.min(90, Math.max(1, parseInt(e.target.value) || 10)) })} /><span className="text-sm text-slate-500">Minuten</span></div>
+                  </div>
+                  <div>
+                    <FieldLabel>💡 Hinweise</FieldLabel>
+                    <select className="w-full bg-white p-2 rounded-lg border border-[#E6D6B8] text-sm font-medium" value={q.questHintMode || 'time'} onChange={e => updateItem(q._key, { questHintMode: e.target.value })}>
+                      <option value="time">kosten Zeit (Sperre)</option>
+                      <option value="points">kosten Punkte</option>
+                      <option value="none">keine Hinweise</option>
+                    </select>
+                    {(q.questHintMode || 'time') === 'time' && <div className="flex items-center gap-2 mt-2"><input type="number" min="5" max="300" className="w-20 bg-white p-1.5 rounded-lg border border-[#E6D6B8] text-center text-sm" value={q.questHintSeconds || 30} onChange={e => updateItem(q._key, { questHintSeconds: Math.max(5, parseInt(e.target.value) || 30) })} /><span className="text-xs text-slate-500">Sek. Sperre</span></div>}
+                    {q.questHintMode === 'points' && <div className="flex items-center gap-2 mt-2"><input type="number" min="0" max="10" className="w-20 bg-white p-1.5 rounded-lg border border-[#E6D6B8] text-center text-sm" value={q.questHintPoints || 1} onChange={e => updateItem(q._key, { questHintPoints: Math.max(0, parseInt(e.target.value) || 0) })} /><span className="text-xs text-slate-500">Punkt(e) Abzug</span></div>}
+                  </div>
+                  <div>
+                    <FieldLabel>🏆 Bonus</FieldLabel>
+                    <Toggle checked={q.questBonus !== false} onChange={v => updateItem(q._key, { questBonus: v })} label="3/2/1 für die schnellsten" hint="Nur Teams, die alles lösen" />
+                  </div>
+                </div>
+
+                {stages.map((st, si) => (
+                  <div key={si} className="border-2 border-[#E6D6B8] rounded-2xl overflow-hidden">
+                    <div className="flex items-center gap-3 bg-[#14284B] text-[#F4E9D4] px-4 py-3">
+                      <span className="text-xl">{si === stages.length - 1 ? '💰' : '🏝️'}</span>
+                      <input className="flex-1 bg-transparent font-bold outline-none placeholder:text-[#8C9BB5]" placeholder={`Stage ${si + 1}`} value={st.name || ''} onChange={e => setStages(s => { s[si].name = e.target.value; return s; })} />
+                      <span className="text-xs opacity-70">{(st.riddles || []).length} Rätsel</span>
+                      {stages.length > 1 && <button onClick={() => { if (window.confirm(`„${st.name || `Stage ${si + 1}`}“ mit allen Rätseln löschen?`)) setStages(s => s.filter((_, i) => i !== si)); }} className="p-1 opacity-60 hover:opacity-100" title="Stage löschen"><Trash2 size={16}/></button>}
+                    </div>
+                    <div className="p-3 space-y-3">
+                      {(st.riddles || []).map((r, ri) => (
+                        <RiddleCard key={r.id || ri} initialOpen={!r.answers && !r.text} number={ri + 1} title={r.title || `Rätsel ${ri + 1}`} warn={!(r.answers || '').trim()} points={r.points ?? 2}>
+                            <input className="w-full bg-white p-2.5 rounded-lg border border-[#E6D6B8] outline-none focus:border-[#D4A12A]" placeholder="Titel (z.B. Das Logbuch)" value={r.title || ''} onChange={e => setStages(s => { s[si].riddles[ri].title = e.target.value; return s; })} />
+                            <textarea className="w-full bg-white p-2.5 rounded-lg border border-[#E6D6B8] outline-none focus:border-[#D4A12A] resize-none h-24" placeholder="Rätseltext – was sollen die Teams herausfinden?" value={r.text || ''} onChange={e => setStages(s => { s[si].riddles[ri].text = e.target.value; return s; })} />
+                            <ImageInput value={r.imgUrl} onChange={v => setStages(s => { s[si].riddles[ri].imgUrl = v; return s; })} />
+                            <div className="grid sm:grid-cols-[1fr_6rem] gap-3">
+                              <div>
+                                <input className="w-full bg-white p-2.5 rounded-lg border-2 border-emerald-200 outline-none focus:border-emerald-500 font-bold" placeholder="Lösung (mehrere mit | trennen, z.B. Michel | St. Michaelis)" value={r.answers || ''} onChange={e => setStages(s => { s[si].riddles[ri].answers = e.target.value; return s; })} />
+                                <span className="text-[11px] text-slate-400">Groß/klein, Umlaute, Artikel & kleine Tippfehler sind egal. Zahlen müssen exakt stimmen.</span>
+                              </div>
+                              <div className="flex items-center gap-1"><input type="number" min="0" max="20" className="w-14 bg-white p-2 rounded-lg border border-[#E6D6B8] text-center" value={r.points ?? 2} onChange={e => setStages(s => { s[si].riddles[ri].points = Math.max(0, parseInt(e.target.value) || 0); return s; })} /><span className="text-xs text-slate-500">Pkt</span></div>
+                            </div>
+                            <input className="w-full bg-white p-2.5 rounded-lg border border-[#E6D6B8] outline-none focus:border-[#D4A12A] text-sm" placeholder="💡 Hinweis (optional)" value={r.hint || ''} onChange={e => setStages(s => { s[si].riddles[ri].hint = e.target.value; return s; })} />
+                            <div className="flex justify-end">
+                              <button onClick={() => setStages(s => { s[si].riddles = s[si].riddles.filter((_, i) => i !== ri); return s; })} disabled={(st.riddles || []).length <= 1} className="text-xs text-slate-400 hover:text-red-500 font-bold flex items-center gap-1 disabled:opacity-30"><Trash2 size={14}/> Rätsel löschen</button>
+                            </div>
+                        </RiddleCard>
+                      ))}
+                      {(st.riddles || []).length < 8 && (
+                        <button onClick={() => setStages(s => { s[si].riddles = [...(s[si].riddles || []), makeRiddle()]; return s; })} className="text-sm text-[#14284B] font-bold hover:text-[#D4A12A] flex items-center gap-1"><Plus size={16}/> Rätsel hinzufügen</button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+                {stages.length < 6 && (
+                  <button onClick={() => setStages(s => [...s, makeStage(s.length + 1)])} className="w-full border-2 border-dashed border-[#DCC7A0] rounded-2xl py-3 text-[#14284B] font-bold hover:border-[#D4A12A]">+ Stage hinzufügen</button>
+                )}
+                <p className="text-sm text-slate-500 bg-slate-50 rounded-xl p-4">🍾 In jeder Stage wählen die Teams frei, welches Rätsel sie lösen. Erst wenn alle Rätsel einer Stage gelöst sind, öffnet sich die nächste. Punkte gibt es pro Rätsel, dazu optional den Bonus für die schnellsten Teams.</p>
+              </div>
+            );
+          })()}
+
           {q.type === 'regatta' && (
             <div className="space-y-4">
               <div>
@@ -840,6 +929,23 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
           <button onClick={() => setToast(null)} className="p-2 text-slate-400 hover:text-white"><X size={16}/></button>
         </div>
       )}
+    </div>
+  );
+}
+
+// Aufklappbare Rätsel-Karte im Flaschenpost-Editor
+function RiddleCard({ initialOpen, number, title, warn, points, children }) {
+  const [open, setOpen] = useState(!!initialOpen);
+  return (
+    <div className="bg-[#FFFBF3] border border-[#E6D6B8] rounded-xl">
+      <button type="button" onClick={() => setOpen(!open)} className="w-full flex items-center gap-3 px-4 py-3 text-left">
+        <span className="w-8 h-8 rounded-lg bg-[#14284B] text-[#D4A12A] font-black flex items-center justify-center text-sm">{number}</span>
+        <span className="flex-1 font-bold text-[#14284B] truncate">{title}</span>
+        {warn && <span className="text-amber-500 text-xs font-bold">⚠️ Lösung fehlt</span>}
+        <span className="text-xs text-slate-400">{points} Pkt</span>
+        <span className="text-slate-400 text-sm">{open ? '▲' : '▼'}</span>
+      </button>
+      {open && <div className="px-4 pb-4 space-y-3">{children}</div>}
     </div>
   );
 }

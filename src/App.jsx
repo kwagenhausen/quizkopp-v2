@@ -134,6 +134,8 @@ export default function App() {
       slideStep: 99, // beim Zurückgehen sind alle Punkte schon aufgedeckt
       regattaPhase: null,
       regattaRaceId: null,
+      questPhase: null,
+      glasenPhase: null,
       buzzerWinner: null,
       buzzerReaction: null,
       buzzerLockedOut: [],
@@ -390,6 +392,8 @@ export default function App() {
               slideStep: 0,
               regattaPhase: null,
               regattaRaceId: null,
+              questPhase: null,
+              glasenPhase: null,
               timeLeft:activeRoom.questions[nextIdx]?.timer || 0, 
               buzzerWinner: null, 
               buzzerReaction: null,

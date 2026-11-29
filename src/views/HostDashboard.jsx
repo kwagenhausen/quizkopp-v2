@@ -4,13 +4,15 @@ import { Bell, CheckCircle, ChevronLeft, ChevronRight, Clock, Download, Maximize
 import { GeoMap, MapErrorBoundary } from '../components/GeoMap';
 import { AnimatedRanking, Confetti, LifeRingTimer, Podium, QuizImage, RegattaRanking, ScaledStage, TeamAvatar, TextSlide, ZoomImage, useZoomProgress } from '../components/ui';
 import { db } from '../firebase';
-import { TEAM_STYLES, calculateDistance, countOrderCorrect, downloadCSV, fmtPts, getMediaType, getOrderItems, getOrderShuffle, getPlayerStyle, getPodiumGroups, getPodiumSize, getQuestionNumber, getQuestionTotal, getRoundNumber, getSolutionText, getSortedTeams, getYouTubeEmbedUrl, isInfoItem, isManualGraded, isSlideLike, toggleFullscreen } from '../lib/helpers';
+import { TEAM_STYLES, calculateDistance, countOrderCorrect, downloadCSV, fmtPts, getMediaType, getOrderItems, getOrderShuffle, getPlayerStyle, getPodiumGroups, getPodiumSize, getQuestionNumber, getQuestionTotal, getRoundNumber, getSolutionText, getSortedTeams, getYouTubeEmbedUrl, isGameItem, isInfoItem, isManualGraded, isSlideLike, toggleFullscreen } from '../lib/helpers';
 import { preloadImages } from '../lib/images';
 import { getItemTitle, getTypeInfo } from '../lib/questionTypes';
 import { Sound } from '../lib/sound';
 import { PlayerDashboard } from './PlayerDashboard';
 import { FitStage, SlideCanvas, getSlideBullets, usesBulletReveal } from '../components/Slides';
 import { RegattaHostView } from '../components/Regatta';
+import { QuestHostView } from '../components/Quest';
+import { GlasenHostView } from '../components/Glasen';
 
 export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn = true, moderatorMode = false, onCorrect, onBuzzerCorrect, onBuzzerWrongContinue, db, isBeamer = false }) {
   const q = room.questions[room.currentQuestionIndex];
@@ -101,7 +103,12 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
       if (e.repeat) return;
       const tag = (e.target?.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return;
-      if (q.type === 'regatta') { if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); goPrev(); } else if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key) && room.regattaHistory?.[room.currentQuestionIndex]) { e.preventDefault(); goNext(); } return; } // Start nur per Knopf
+      if (isGameItem(q)) { // Mini-Spiele: Start nur per Knopf; nach der Auswertung geht's mit Klicker/Taste weiter
+        const done = (q.type === 'regatta' ? room.regattaHistory : q.type === 'quest' ? room.questHistory : room.glasenHistory)?.[room.currentQuestionIndex];
+        if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); goPrev(); }
+        else if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key) && done) { e.preventDefault(); goNext(); }
+        return;
+      }
       if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); if (isSlideLike(q)) slideBack(); else goPrev(); return; }
       if ((e.key === 'p' || e.key === 'P') && room.status === 'active' && q.timer > 0) { e.preventDefault(); togglePause(); return; }
       if (!['ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key)) return;
@@ -384,6 +391,12 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
       {!isBeamer && renderSimulatorAndButton()}
     </div>
   );
+
+  if (q.type === 'quest' || q.type === 'glasen') {
+    const View = q.type === 'quest' ? QuestHostView : GlasenHostView;
+    return <View room={room} q={q} players={players} isBeamer={isBeamer} soundOn={soundOn} onNext={goNext} isLastQuestion={isLastQuestion}
+      footer={presenter ? <div className="max-w-sm"><RegiePanel q={q} nextQ={nextQ} room={room} /></div> : (!isBeamer ? renderSimulatorAndButton() : null)} />;
+  }
 
   if (q.type === 'regatta') {
     return <RegattaHostView room={room} q={q} players={players} isBeamer={isBeamer} soundOn={soundOn} onNext={goNext} isLastQuestion={isLastQuestion}

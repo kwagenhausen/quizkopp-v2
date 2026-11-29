@@ -13,7 +13,9 @@ export const calculateDistance = (lat1, lon1, lat2, lon2) => {
 };
 
 // --- HELFER: FOLIEN & NUMMERIERUNG ---
-export const isInfoItem = (q) => q?.type === 'break' || q?.type === 'slide' || q?.type === 'round' || q?.type === 'regatta'; // Regatta: Action-Runde ohne Antworten
+export const GAME_TYPES = ['regatta', 'quest', 'glasen']; // Mini-Spiele mit eigenem Ablauf
+export const isGameItem = (q) => GAME_TYPES.includes(q?.type);
+export const isInfoItem = (q) => q?.type === 'break' || q?.type === 'slide' || q?.type === 'round' || isGameItem(q); // keine normalen Antworten
 
 export const isSlideLike = (q) => q?.type === 'slide' || q?.type === 'round';
 
@@ -295,3 +297,45 @@ export const getTeamStyleIndex = (teamId, players) => {
 };
 export const getTeamStyle = (teamId, players) => TEAM_STYLES[getTeamStyleIndex(teamId, players)];
 export const getPlayerStyle = (player, players) => getTeamStyle(getTeamId(player), players);
+
+// --- TOLERANTE ANTWORTPRÜFUNG (Flaschenpost & Co.) ---
+// Egal: Groß/klein, Umlaute (ä = ae), Akzente, Satzzeichen, Leerzeichen, Artikel vorne.
+// Kleine Tippfehler werden verziehen (je länger das Wort, desto mehr). Zahlen müssen exakt stimmen.
+// Mehrere richtige Lösungen mit | trennen, z.B. "Elbphilharmonie | Elphi".
+export const normalizeAnswer = (s) => {
+  let t = String(s || '').toLowerCase().trim();
+  t = t.replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss');
+  t = t.normalize('NFD').replace(/[̀-ͯ]/g, '');
+  t = t.replace(/^(der|die|das|den|dem|des|ein|eine|einen|the|a|an)\s+/, '');
+  return t.replace(/[^a-z0-9]/g, '');
+};
+
+const levenshtein = (a, b) => {
+  if (a === b) return 0;
+  if (!a.length) return b.length;
+  if (!b.length) return a.length;
+  let prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    const cur = [i];
+    for (let j = 1; j <= b.length; j++) {
+      cur[j] = Math.min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    }
+    prev = cur;
+  }
+  return prev[b.length];
+};
+
+export const getAnswerAlternatives = (answers) => String(answers || '').split(/[|\n]/).map(s => s.trim()).filter(Boolean);
+
+export const isAnswerCorrect = (input, answers) => {
+  const given = normalizeAnswer(input);
+  if (!given) return false;
+  return getAnswerAlternatives(answers).some(alt => {
+    const want = normalizeAnswer(alt);
+    if (!want) return false;
+    if (given === want) return true;
+    if (/^[0-9]+$/.test(want) || /^[0-9]+$/.test(given)) return false; // Zahlen: exakt
+    const tol = want.length <= 3 ? 0 : want.length <= 6 ? 1 : want.length <= 10 ? 2 : 3;
+    return levenshtein(given, want) <= tol;
+  });
+};
