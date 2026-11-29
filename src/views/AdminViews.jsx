@@ -72,7 +72,7 @@ export function LoginView({ onJoin, onAdmin, onJoinBeamer, onJoinObserver }) {
             if (joiningExisting) return null;
             const used = new Set(existingTeams.map(team => team.index));
             const auto = TEAM_STYLES.findIndex((_, i) => !used.has(i));
-            const current = styleIdx ?? (auto === -1 ? 0 : auto);
+            const current = styleIdx !== null && !used.has(styleIdx) ? styleIdx : (auto === -1 ? 0 : auto); // inzwischen vergeben? → freies nehmen
             return (
               <div className="pt-2">
                 <span className="text-xs text-slate-400 block mb-2">{t.trim() ? 'Wählt euer Team-Symbol:' : 'Wähle dein Symbol:'}</span>
@@ -81,10 +81,11 @@ export function LoginView({ onJoin, onAdmin, onJoinBeamer, onJoinObserver }) {
                     const taken = used.has(i);
                     const sel = current === i;
                     return (
-                      <button key={i} onClick={() => !taken && setStyleIdx(i)} disabled={taken} title={taken ? 'Schon vergeben' : st.name}
-                        className={`aspect-square rounded-2xl text-2xl flex items-center justify-center border-2 transition-all ${sel ? 'scale-110 shadow-md' : ''} ${taken ? 'opacity-20 cursor-not-allowed' : 'hover:scale-105'}`}
-                        style={{ borderColor: sel ? st.color : 'transparent', backgroundColor: `${st.color}${sel ? '33' : '14'}` }}>
-                        {st.emoji}
+                      <button key={i} onClick={() => !taken && setStyleIdx(i)} disabled={taken} title={taken ? 'Schon vergeben' : st.name} aria-label={taken ? `${st.name} – schon vergeben` : st.name}
+                        className={`relative aspect-square rounded-2xl text-2xl flex items-center justify-center border-2 transition-all ${sel && !taken ? 'scale-110 shadow-md' : ''} ${taken ? 'cursor-not-allowed' : 'hover:scale-105'}`}
+                        style={{ borderColor: sel && !taken ? st.color : 'transparent', backgroundColor: taken ? '#E5E7EB' : `${st.color}${sel ? '33' : '14'}` }}>
+                        <span style={taken ? { filter: 'grayscale(1)', opacity: 0.3 } : undefined}>{st.emoji}</span>
+                        {taken && <span className="absolute inset-0 flex items-center justify-center text-slate-500 text-xl font-black">✕</span>}
                       </button>
                     );
                   })}
@@ -96,7 +97,7 @@ export function LoginView({ onJoin, onAdmin, onJoinBeamer, onJoinObserver }) {
         <button onClick={() => {
             const used = new Set(existingTeams.map(team => team.index));
             const auto = TEAM_STYLES.findIndex((_, i) => !used.has(i));
-            onJoin(c, n, t, styleIdx ?? (auto === -1 ? 0 : auto));
+            onJoin(c, n, t, styleIdx !== null && !used.has(styleIdx) ? styleIdx : (auto === -1 ? 0 : auto));
         }} disabled={!c || !n} className="w-full bg-[#D4A12A] text-white py-4 rounded-xl font-bold text-lg hover:bg-[#B98A1C] transition-colors shadow-md disabled:opacity-50 mt-4">Jetzt beitreten</button>
       </div>
       

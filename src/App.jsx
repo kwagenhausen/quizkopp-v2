@@ -3,7 +3,7 @@ import { onAuthStateChanged, signInAnonymously } from 'firebase/auth';
 import { collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, query, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 import { LogOut, Maximize, Mic, Trophy, Volume2, VolumeX } from 'lucide-react';
 import { ADMIN_PASSWORD, auth, db } from './firebase';
-import { cleanupOldData, deleteRoomWithPlayers, generateRoomCode, getOrderPoints, getSortedTeams, getTeamStyleIndex, isInfoItem, toggleFullscreen } from './lib/helpers';
+import { TEAM_STYLES, cleanupOldData, deleteRoomWithPlayers, generateRoomCode, getOrderPoints, getSortedTeams, getTeamId, getTeamStyleIndex, isInfoItem, toggleFullscreen } from './lib/helpers';
 import { Sound } from './lib/sound';
 import { AdminLogin, AdminPanel, Library, LoginView } from './views/AdminViews';
 import { HostSetup } from './views/Editor';
@@ -333,7 +333,17 @@ export default function App() {
             // Tritt man einem bestehenden Team bei, übernimmt man dessen Tier – sonst das gewählte
             const teamName = (t || '').trim();
             const teamMate = teamName && roomPlayers.find(p => (p.team || '').trim() === teamName && p.id !== existingPlayer?.id);
-            const teamStyle = teamMate ? getTeamStyleIndex(teamName, roomPlayers) : (Number.isInteger(styleIdx) ? styleIdx : null);
+            let teamStyle = teamMate ? getTeamStyleIndex(teamName, roomPlayers) : (Number.isInteger(styleIdx) ? styleIdx : null);
+            // Letzte Prüfung beim Beitreten: hat ein anderes Team das Symbol gerade eben genommen? → nächstes freies
+            if (!teamMate && teamStyle !== null) {
+              const myTeamId = teamName || playerName;
+              const others = roomPlayers.filter(p => p.id !== existingPlayer?.id && getTeamId(p) !== myTeamId);
+              const usedByOthers = new Set([...new Set(others.map(p => getTeamId(p)))].map(id => getTeamStyleIndex(id, others)));
+              if (usedByOthers.has(teamStyle)) {
+                const free = TEAM_STYLES.findIndex((_, i) => !usedByOthers.has(i));
+                if (free !== -1) { teamStyle = free; alert(`Das Symbol war gerade schon vergeben – ihr bekommt ${TEAM_STYLES[free].emoji} ${TEAM_STYLES[free].name}.`); }
+              }
+            }
             
             if (existingPlayer) {
                 if (existingPlayer.id !== user.uid) {

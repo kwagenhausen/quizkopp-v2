@@ -118,6 +118,9 @@ export function RegattaHostView({ room, q, players, isBeamer, soundOn, onNext, i
   const target = getRegattaTarget(q);
   const teams = useMemo(() => getRegattaTeams(room, players), [room, players]);
   const finishing = useRef(false);
+  // immer den neuesten Stand griffbereit – der Auswerte-Timer läuft sonst mit dem Stand vom Rennstart
+  const latest = useRef({ room, players });
+  latest.current = { room, players };
 
   // Sound auf dem Beamer
   const lastCount = useRef(null);
@@ -130,10 +133,11 @@ export function RegattaHostView({ room, q, players, isBeamer, soundOn, onNext, i
 
   const start = () => updateDoc(doc(db, 'rooms', room.id), { regattaPhase: 'race', regattaRaceId: `${idx}-${Date.now()}` });
   const finish = async () => {
-    if (finishing.current || room.regattaHistory?.[idx]) return;
+    const { room: r, players: ps } = latest.current;
+    if (finishing.current || r.regattaHistory?.[idx]) return;
     finishing.current = true;
-    const res = computeRegattaResults(room, players);
-    const teamScores = { ...(room.teamScores || {}) };
+    const res = computeRegattaResults(r, ps);
+    const teamScores = { ...(r.teamScores || {}) };
     res.forEach(r => { if (r.points) teamScores[r.name] = (teamScores[r.name] || 0) + r.points; });
     await updateDoc(doc(db, 'rooms', room.id), { teamScores, [`regattaHistory.${idx}`]: res, regattaPhase: 'done' });
   };
@@ -232,9 +236,19 @@ export function RegattaPlayerView({ room, q, player, players }) {
   }, [raceId]);
   useEffect(() => { if (clock.over) write(true); }, [clock.over]);
 
+  const activePointers = useRef(0);
+  const lastTapAt = useRef(0);
+  const release = () => { activePointers.current = Math.max(0, activePointers.current - 1); };
   const tap = (e) => {
     e.preventDefault();
+    // Nur ein Finger zählt: weitere gleichzeitig aufgelegte Finger werden ignoriert
+    activePointers.current += 1;
+    if (activePointers.current > 1 || e.isPrimary === false) return;
     if (!clock.running) return;
+    // Sicherheitsbremse: höchstens ~14 Schläge pro Sekunde
+    const nowTs = Date.now();
+    if (nowTs - lastTapAt.current < 70) return;
+    lastTapAt.current = nowTs;
     const s = stats.current;
     s.taps += 1;
     let feedback = '';
@@ -307,7 +321,7 @@ export function RegattaPlayerView({ room, q, player, players }) {
       </div>
       {/* Feste Größe & reine Inline-Stile: funktioniert auch auf iPhone/Safari zuverlässig */}
       <div style={{ position: 'relative', width: 'min(86vw, 340px)', height: 'min(86vw, 340px)', margin: '0 auto' }}>
-        <button onPointerDown={tap} disabled={!clock.running} aria-label="Rudern"
+        <button onPointerDown={tap} onPointerUp={release} onPointerCancel={release} onPointerLeave={release} disabled={!clock.running} aria-label="Rudern"
           style={{ position: 'absolute', inset: 0, width: '100%', height: '100%', borderRadius: '50%', border: 'none', padding: 0, cursor: 'pointer',
             background: onBeat ? '#1F3D6E' : '#14284B', boxShadow: '0 10px 0 #0E1D38', touchAction: 'manipulation', WebkitTapHighlightColor: 'transparent', transition: 'background 0.08s' }} />
         {rhythm && clock.running && (
