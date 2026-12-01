@@ -121,18 +121,40 @@ export function LoginView({ onJoin, onAdmin, onJoinBeamer, onJoinObserver }) {
   );
 }
 
-export function AdminLogin({ onOk, onBack }) {
+export function AdminLogin({ onLogin, onBack }) {
+  const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const submit = async (e) => {
+    e?.preventDefault();
+    if (!email || !pw || busy) return;
+    setBusy(true); setError('');
+    const err = await onLogin(email, pw);
+    if (err) { setError(err); setBusy(false); }
+  };
   return (
-    <div className="max-w-sm mx-auto bg-[#FFFBF3] p-8 rounded-3xl border border-[#E6D6B8] shadow-2xl mt-10 text-center">
-      <h2 className="font-bold mb-6 text-xl">Master-Login</h2>
-      <input type="password" placeholder="Passwort" className="w-full bg-slate-50 p-3 rounded mb-4 border border-[#E6D6B8] outline-none" value={pw} onChange={e=>setPw(e.target.value)} onKeyPress={e=>e.key==='Enter'&&onOk(pw)} autoFocus/>
-      <div className="flex gap-2"><button onClick={onBack} className="flex-1 bg-slate-100 py-2 rounded">Zurück</button><button onClick={()=>onOk(pw)} className="flex-1 bg-[#D4A12A] text-white py-2 rounded font-bold shadow-md">Login</button></div>
-    </div>
+    <form onSubmit={submit} className="max-w-sm mx-auto bg-[#FFFBF3] p-8 rounded-3xl border border-[#E6D6B8] shadow-2xl mt-10 text-center space-y-4">
+      <div className="text-4xl">⚓</div>
+      <h2 className="text-3xl">Kapitäns-Login</h2>
+      <label className="block text-left">
+        <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">E-Mail</span>
+        <input type="email" autoComplete="username" className="w-full bg-white p-3 rounded-xl mt-1 border border-[#E6D6B8] outline-none focus:border-[#D4A12A]" value={email} onChange={e => setEmail(e.target.value)} autoFocus />
+      </label>
+      <label className="block text-left">
+        <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">Passwort</span>
+        <input type="password" autoComplete="current-password" className="w-full bg-white p-3 rounded-xl mt-1 border border-[#E6D6B8] outline-none focus:border-[#D4A12A]" value={pw} onChange={e => setPw(e.target.value)} />
+      </label>
+      {error && <p className="text-[#D93A2B] font-bold text-sm">{error}</p>}
+      <div className="flex gap-2 pt-2">
+        <button type="button" onClick={onBack} className="flex-1 bg-slate-100 py-3 rounded-xl font-bold text-slate-500">Zurück</button>
+        <button type="submit" disabled={busy || !email || !pw} className="flex-1 bg-[#D4A12A] text-white py-3 rounded-xl font-bold shadow-md disabled:opacity-50">{busy ? 'Moment …' : 'Login'}</button>
+      </div>
+    </form>
   );
 }
 
-export function AdminPanel({ onNew, onLib, onLogout }) {
+export function AdminPanel({ onNew, onLib, onLogout, email }) {
   const [showCleanup, setShowCleanup] = useState(false);
   return (
     <div className="grid md:grid-cols-2 gap-6 pt-10">
@@ -140,7 +162,10 @@ export function AdminPanel({ onNew, onLib, onLogout }) {
       <button onClick={onNew} className="bg-emerald-500 text-white p-10 rounded-3xl flex flex-col items-center gap-4 hover:scale-105 transition-transform shadow-lg"><Plus size={48}/><span className="text-xl font-bold">Neues Quiz</span></button>
       <button onClick={onLib} className="bg-[#D4A12A] text-white p-10 rounded-3xl flex flex-col items-center gap-4 hover:scale-105 transition-transform shadow-lg"><FolderOpen size={48}/><span className="text-xl font-bold">Bibliothek</span></button>
       <button onClick={() => setShowCleanup(true)} className="md:col-span-2 bg-[#FFFBF3] border border-[#E6D6B8] text-slate-500 hover:text-[#14284B] hover:bg-slate-50 p-4 rounded-2xl font-bold flex items-center justify-center gap-2 shadow-sm">🧹 Bilder aufräumen</button>
-      <button onClick={onLogout} className="md:col-span-2 text-slate-400 underline mt-6">Abmelden</button>
+      <div className="md:col-span-2 text-center mt-6 text-sm text-slate-400">
+        {email && <span className="block mb-1">Angemeldet als <b className="text-slate-500">{email}</b></span>}
+        <button onClick={onLogout} className="underline hover:text-slate-600">Abmelden</button>
+      </div>
     </div>
   );
 }

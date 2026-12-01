@@ -10,6 +10,7 @@ import { DEFAULT_GEO, QUESTION_TYPES, applyTypeDefaults, createItem, getItemTitl
 import { EditorPreview } from './EditorPreview';
 import { SLIDE_LAYOUTS, SLIDE_THEMES, getSlideLayout } from '../components/Slides';
 import { makeRiddle, makeStage } from '../components/Quest';
+import { QuestImportModal, QuestPromptModal } from '../components/QuestAI';
 
 export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
   const [title, setTitle] = useState(initialQuiz ? initialQuiz.title : '');
@@ -28,6 +29,7 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
   const [dragKey, setDragKey] = useState(null);
   const [dropIndex, setDropIndex] = useState(null);
   const [collapsed, setCollapsed] = useState({}); // zugeklappte Runden (nach _key)
+  const [questAI, setQuestAI] = useState(null);     // { mode: 'prompt' | 'import', key }
 
   const quizIdRef = useRef(initialQuiz?.id || null);
   const firstRender = useRef(true);
@@ -465,6 +467,11 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
             const setStages = (fn) => setQs(prev => prev.map(x => x._key === q._key ? { ...x, questStages: fn(JSON.parse(JSON.stringify(x.questStages || []))) } : x));
             return (
               <div className="space-y-5">
+                <div className="flex flex-wrap items-center gap-2 bg-gradient-to-r from-[#14284B] to-[#1E3A66] text-[#F4E9D4] rounded-2xl p-3">
+                  <span className="text-sm font-bold px-1 flex-1 min-w-[180px]">🤖 Mit KI befüllen</span>
+                  <button onClick={() => setQuestAI({ mode: 'prompt', key: q._key })} className="bg-[#D4A12A] text-white px-4 py-2 rounded-xl font-bold text-sm">✨ KI-Vorlage kopieren</button>
+                  <button onClick={() => setQuestAI({ mode: 'import', key: q._key })} className="border border-[#F4E9D4]/50 px-4 py-2 rounded-xl font-bold text-sm hover:bg-white/10">📥 Quest einfügen</button>
+                </div>
                 <div>
                   <FieldLabel>Einleitung (optional, steht auf dem Beamer)</FieldLabel>
                   <textarea className="w-full bg-slate-50 p-3 rounded-xl border border-[#E6D6B8] text-[#14284B] resize-none h-16 outline-none focus:border-[#D4A12A]" placeholder="z.B. Eine Flaschenpost ist angespült worden – könnt ihr ihr Geheimnis lüften?" value={q.note || ''} onChange={e => updateItem(q._key, { note: e.target.value })} />
@@ -503,6 +510,7 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
                         <RiddleCard key={r.id || ri} initialOpen={!r.answers && !r.text} number={ri + 1} title={r.title || `Rätsel ${ri + 1}`} warn={!(r.answers || '').trim()} points={r.points ?? 2}>
                             <input className="w-full bg-white p-2.5 rounded-lg border border-[#E6D6B8] outline-none focus:border-[#D4A12A]" placeholder="Titel (z.B. Das Logbuch)" value={r.title || ''} onChange={e => setStages(s => { s[si].riddles[ri].title = e.target.value; return s; })} />
                             <textarea className="w-full bg-white p-2.5 rounded-lg border border-[#E6D6B8] outline-none focus:border-[#D4A12A] resize-none h-24" placeholder="Rätseltext – was sollen die Teams herausfinden?" value={r.text || ''} onChange={e => setStages(s => { s[si].riddles[ri].text = e.target.value; return s; })} />
+                            {r.imgIdea && <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-lg p-2.5 text-sm text-[#14284B]"><span>🖼️</span><span className="flex-1"><b>Bildidee:</b> {r.imgIdea}</span>{r.imgUrl && <button onClick={() => setStages(s => { delete s[si].riddles[ri].imgIdea; return s; })} className="text-xs font-bold text-slate-400 hover:text-slate-600" title="Erledigt – Notiz entfernen">✓</button>}</div>}
                             <ImageInput value={r.imgUrl} onChange={v => setStages(s => { s[si].riddles[ri].imgUrl = v; return s; })} />
                             <div className="grid sm:grid-cols-[1fr_6rem] gap-3">
                               <div>
@@ -886,6 +894,20 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
         <TypePicker title={picker.mode === 'add' ? 'Was möchtest du hinzufügen?' : 'Typ ändern'} currentType={picker.mode === 'change' ? selected?.type : null}
           onPick={picker.mode === 'add' ? addItem : changeType} onClose={() => setPicker(null)} />
       )}
+
+      {questAI && (() => {
+        const item = qs.find(x => x._key === questAI.key);
+        if (!item) return null;
+        if (questAI.mode === 'prompt') return <QuestPromptModal q={item} onClose={() => setQuestAI(null)} />;
+        return <QuestImportModal q={item} onClose={() => setQuestAI(null)} onApply={(data, mode) => {
+          setQs(prev => prev.map(x => {
+            if (x._key !== questAI.key) return x;
+            if (mode === 'append') return { ...x, questStages: [...(x.questStages || []), ...data.stages] };
+            return { ...x, questStages: data.stages, q: data.title || x.q, note: data.intro || x.note, questMinutes: data.minutes || x.questMinutes };
+          }));
+          showToast(`🍾 ${data.stages.reduce((n, st) => n + st.riddles.length, 0)} Rätsel übernommen`);
+        }} />;
+      })()}
 
       {showSettings && (
         <Modal title="⚙️ Quiz-Einstellungen" onClose={() => setShowSettings(false)}>

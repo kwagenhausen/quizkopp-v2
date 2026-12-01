@@ -3,8 +3,8 @@ import { getAuth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 
 // --- KONFIGURATION ---
-export const ADMIN_PASSWORD = "quiz";
- // DEIN PASSWORT
+// Der Admin-Login läuft jetzt über Firebase Authentication (E-Mail + Passwort).
+// Es steht kein Passwort mehr im Code.
 
 export const firebaseConfig = {
   apiKey: "AIzaSyDS7Dq6toxf3v3ymtMhHkzfxRLA5xgv-g0",

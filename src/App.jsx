@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { onAuthStateChanged, signInAnonymously } from 'firebase/auth';
+import { onAuthStateChanged, signInAnonymously, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { collection, deleteDoc, doc, getDoc, getDocs, onSnapshot, query, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 import { LogOut, Maximize, Mic, Trophy, Volume2, VolumeX } from 'lucide-react';
-import { ADMIN_PASSWORD, auth, db } from './firebase';
+import { auth, db } from './firebase';
 import { TEAM_STYLES, cleanupOldData, deleteRoomWithPlayers, generateRoomCode, getOrderPoints, getSortedTeams, getTeamId, getTeamStyleIndex, isInfoItem, toggleFullscreen } from './lib/helpers';
 import { Sound } from './lib/sound';
 import { AdminLogin, AdminPanel, Library, LoginView } from './views/AdminViews';
@@ -37,10 +37,35 @@ export default function App() {
     if (next) { Sound.unlock(); Sound.pop(); }
   };
 
+  // Anmeldung: Spieler sind anonym. Du als Admin meldest dich mit E-Mail & Passwort an
+  // und bleibst auf deinem Gerät angemeldet, bis du dich abmeldest.
   useEffect(() => {
-    signInAnonymously(auth);
-    return onAuthStateChanged(auth, u => { setUser(u); setLoading(false); });
+    return onAuthStateChanged(auth, u => {
+      if (!u) { signInAnonymously(auth).catch(err => { console.error(err); setLoading(false); }); return; }
+      setUser(u);
+      setLoading(false);
+      if (!u.isAnonymous) setAdminAuth(a => (a === false || a === 'login' ? true : a));
+    });
   }, []);
+
+  const adminLogin = async (email, password) => {
+    try {
+      await signInWithEmailAndPassword(auth, email.trim(), password);
+      setAdminAuth(true);
+      return null;
+    } catch (err) {
+      const code = err?.code || '';
+      if (code.includes('invalid-credential') || code.includes('wrong-password') || code.includes('user-not-found') || code.includes('invalid-email')) return 'E-Mail oder Passwort stimmt nicht.';
+      if (code.includes('too-many-requests')) return 'Zu viele Versuche – bitte kurz warten.';
+      if (code.includes('operation-not-allowed')) return 'E-Mail-Login ist in Firebase noch nicht aktiviert.';
+      if (code.includes('network')) return 'Keine Verbindung – bitte Internet prüfen.';
+      return 'Login fehlgeschlagen: ' + (code || err?.message || 'unbekannter Fehler');
+    }
+  };
+  const adminLogout = async () => {
+    setAdminAuth(false); setRole(null); setCurrentRoomCode('');
+    await signOut(auth); // danach automatisch wieder anonym (wie die Spieler)
+  };
 
   // Nur den aktuellen Raum und seine Spieler laden – nicht mehr alle Räume & Spieler, die es je gab
   useEffect(() => {
@@ -369,9 +394,9 @@ export default function App() {
             setCurrentRoomCode(roomCode); setRole('observer');
         }} />}
 
-        {adminAuth === 'login' && <AdminLogin onOk={pw => pw === ADMIN_PASSWORD ? setAdminAuth(true) : alert("Falsch!")} onBack={() => setAdminAuth(false)}/>}
+        {adminAuth === 'login' && <AdminLogin onLogin={adminLogin} onBack={() => setAdminAuth(false)}/>}
         
-        {adminAuth === true && !role && <AdminPanel onNew={() => { setEditingQuiz(null); setRole('setup'); }} onLib={() => setRole('lib')} onLogout={() => setAdminAuth(false)}/>}
+        {adminAuth === true && !role && <AdminPanel onNew={() => { setEditingQuiz(null); setRole('setup'); }} onLib={() => setRole('lib')} onLogout={adminLogout} email={user?.email}/>}
         
         {role === 'setup' && <HostSetup onCreate={createRoom} onBack={() => setRole(null)} db={db} initialQuiz={editingQuiz} />}
         
