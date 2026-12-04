@@ -484,7 +484,7 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
                   <div>
                     <FieldLabel>💡 Hinweise</FieldLabel>
                     <select className="w-full bg-white p-2 rounded-lg border border-[#E6D6B8] text-sm font-medium" value={q.questHintMode || 'time'} onChange={e => updateItem(q._key, { questHintMode: e.target.value })}>
-                      <option value="time">kosten Zeit (Sperre)</option>
+                      <option value="time">Team-Sperre (alles zu)</option>
                       <option value="points">kosten Punkte</option>
                       <option value="none">keine Hinweise</option>
                     </select>

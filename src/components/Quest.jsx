@@ -36,11 +36,11 @@ export const getTeamQuestState = (room, players, teamId, q) => {
   const stages = getQuestStages(q);
   const solved = {};
   const hints = {};
-  let penaltyUntil = 0;
+  let penaltyUntil = 0, penaltyFor = null;
   (players || []).filter(p => getTeamId(p) === teamId && p.quest && p.quest.questId === room.questId).forEach(p => {
     Object.entries(p.quest.solved || {}).forEach(([id, ts]) => { if (!solved[id] || ts < solved[id]) solved[id] = ts; });
     Object.keys(p.quest.hints || {}).forEach(id => { hints[id] = true; });
-    penaltyUntil = Math.max(penaltyUntil, p.quest.penaltyUntil || 0);
+    if ((p.quest.penaltyUntil || 0) > penaltyUntil) { penaltyUntil = p.quest.penaltyUntil; penaltyFor = p.quest.penaltyFor || null; }
   });
   const all = stages.flatMap(st => st.riddles);
   const solvedCount = all.filter(r => solved[r.id]).length;
@@ -48,7 +48,7 @@ export const getTeamQuestState = (room, players, teamId, q) => {
   const done = all.length > 0 && stageIdx === -1;
   if (stageIdx === -1) stageIdx = stages.length;
   const finishedAt = done ? Math.max(...all.map(r => solved[r.id])) : null;
-  return { stages, solved, hints, penaltyUntil, solvedCount, total: all.length, stageIdx, done, finishedAt };
+  return { stages, solved, hints, penaltyUntil, penaltyFor, solvedCount, total: all.length, stageIdx, done, finishedAt };
 };
 
 export const computeQuestResults = (room, players, q) => {
@@ -247,9 +247,10 @@ export function QuestPlayerView({ room, q, player, players }) {
   const [input, setInput] = useState('');
   const [feedback, setFeedback] = useState(null); // 'wrong' | 'right'
   const [celebrate, setCelebrate] = useState(null);
+  const [showLog, setShowLog] = useState(false);
   const prevStage = useRef(st.stageIdx);
 
-  useEffect(() => { setOpenId(null); setInput(''); setFeedback(null); }, [room.questId]);
+  useEffect(() => { setOpenId(null); setInput(''); setFeedback(null); setShowLog(false); }, [room.questId]);
   useEffect(() => {
     if (phase === 'running' && st.stageIdx > prevStage.current) {
       setCelebrate(st.done ? 'done' : st.stages[st.stageIdx]?.name || 'next');
@@ -280,9 +281,9 @@ export function QuestPlayerView({ room, q, player, players }) {
   };
   const buyHint = () => {
     if (!riddle || st.hints[riddle.id]) return;
-    const msg = hintMode(q) === 'points' ? `Hinweis kostet ${hintPoints(q)} Punkt(e). Anzeigen?` : `Hinweis anzeigen? Danach könnt ihr ${hintSeconds(q)} Sekunden keine Antwort abgeben.`;
+    const msg = hintMode(q) === 'points' ? `Hinweis kostet ${hintPoints(q)} Punkt(e). Anzeigen?` : `Hinweis anzeigen?\n\nDanach ist euer ganzes Team ${hintSeconds(q)} Sekunden gesperrt – ihr seht nur den Hinweis, alle anderen Rätsel sind so lange zu.`;
     if (!window.confirm(msg)) return;
-    save({ hints: { ...(mine.hints || {}), [riddle.id]: true }, ...(hintMode(q) === 'time' ? { penaltyUntil: Date.now() + hintSeconds(q) * 1000 } : {}) });
+    save({ hints: { ...(mine.hints || {}), [riddle.id]: true }, ...(hintMode(q) === 'time' ? { penaltyUntil: Date.now() + hintSeconds(q) * 1000, penaltyFor: riddle.id } : {}) });
   };
 
   const card = 'bg-[#FFFBF3] rounded-3xl border border-[#E6D6B8] shadow-xl max-w-md mx-auto';
@@ -319,13 +320,71 @@ export function QuestPlayerView({ room, q, player, players }) {
     );
   }
 
-  return (
-    <div className="max-w-md mx-auto space-y-4 text-[#14284B]">
+  const header = (
+    <>
       <div className="flex items-center justify-between bg-[#14284B] text-[#F4E9D4] rounded-2xl px-4 py-3">
         <span className="text-sm font-black tracking-widest">{st.done ? 'GESCHAFFT!' : `${(stage?.name || '').toUpperCase()} · ${st.stageIdx + 1}/${st.stages.length}`}</span>
         <span className={`font-mono text-2xl ${left < 60000 ? 'text-[#D93A2B]' : 'text-[#D4A12A]'}`}>{fmtClock(left)}</span>
       </div>
       <div className="h-2 rounded-full bg-[#E6D6B8] overflow-hidden"><div className="h-full bg-[#D4A12A] transition-all" style={{ width: `${st.total ? (st.solvedCount / st.total) * 100 : 0}%` }} /></div>
+    </>
+  );
+
+  // Hinweis gekauft → das ganze Team ist gesperrt, nur der Hinweis ist sichtbar
+  if (!st.done && !timeUp && penaltyLeft > 0) {
+    const hr = st.stages.flatMap(x => x.riddles).find(r => r.id === st.penaltyFor);
+    return (
+      <div className="max-w-md mx-auto space-y-4 text-[#14284B]">
+        {header}
+        <div className={`${card} text-center p-6 space-y-4`}>
+          <div className="text-6xl">⛓️</div>
+          <h2 className="text-2xl">Kombüse gesperrt!</h2>
+          <div className="font-mono text-6xl text-[#D93A2B]">{Math.ceil(penaltyLeft / 1000)}</div>
+          <p className="text-slate-500 text-sm">Sekunden – so lange sind alle Rätsel für euer Team zu.</p>
+          {hr && hr.hint && (
+            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-left">
+              <div className="text-xs font-black tracking-widest text-slate-400 mb-1">💡 HINWEIS ZU „{hr.title.toUpperCase()}“</div>
+              <div className="text-lg">{hr.hint}</div>
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // Logbuch: alle bisher gelösten Rätsel (auch aus früheren Stages) nachlesen
+  const logStages = st.stages.slice(0, st.stageIdx + 1).map(x => ({ ...x, riddles: x.riddles.filter(r => st.solved[r.id]) })).filter(x => x.riddles.length);
+  if (showLog) {
+    return (
+      <div className="max-w-md mx-auto space-y-4 text-[#14284B]">
+        {header}
+        <div className={`${card} p-5 space-y-4`}>
+          <button onClick={() => setShowLog(false)} className="text-sm font-bold text-slate-400">← Zurück zu den Rätseln</button>
+          <h3 className="text-2xl" style={{ fontFamily: "'DM Serif Display', serif" }}>📜 Logbuch</h3>
+          {logStages.length === 0 && <p className="text-slate-500">Noch nichts gelöst.</p>}
+          {logStages.map((x, xi) => (
+            <div key={xi} className="space-y-2">
+              <div className="text-xs font-black tracking-widest text-slate-400">{x.name.toUpperCase()}</div>
+              {x.riddles.map(r => (
+                <details key={r.id} className="bg-white rounded-xl border border-[#E6D6B8] p-3">
+                  <summary className="flex justify-between gap-3 cursor-pointer list-none">
+                    <span className="font-bold truncate">✓ {r.title}</span>
+                    <span className="font-black text-emerald-700 text-right">{String(r.answers).split('|')[0].trim()}</span>
+                  </summary>
+                  {r.imgUrl && <QuizImage src={r.imgUrl} className="w-full max-h-48 object-contain rounded-lg bg-white mt-3" placeholderClassName="w-full h-32 rounded-lg bg-slate-100 animate-pulse mt-3" />}
+                  {r.text && <p className="text-sm whitespace-pre-line mt-3 text-slate-600">{r.text}</p>}
+                </details>
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="max-w-md mx-auto space-y-4 text-[#14284B]">
+      {header}
 
       {st.done && (
         <div className={`${card} text-center py-12 px-6`}>
@@ -356,12 +415,18 @@ export function QuestPlayerView({ room, q, player, players }) {
               </button>
             );
           })}
+          {st.solvedCount > 0 && (
+            <button onClick={() => setShowLog(true)} className="w-full mt-2 py-3 rounded-2xl border-2 border-dashed border-[#DCC7A0] font-bold text-[#14284B]">📜 Logbuch · {st.solvedCount} gelöste{st.solvedCount === 1 ? 's' : ''} Rätsel ansehen</button>
+          )}
         </div>
       )}
 
       {!st.done && !timeUp && riddle && (
         <div className={`${card} p-5 space-y-4`}>
-          <button onClick={() => { setOpenId(null); setFeedback(null); }} className="text-sm font-bold text-slate-400">← Alle Rätsel dieser Stage</button>
+          <div className="flex justify-between items-center">
+            <button onClick={() => { setOpenId(null); setFeedback(null); }} className="text-sm font-bold text-slate-400">← Alle Rätsel dieser Stage</button>
+            {st.solvedCount > 0 && <button onClick={() => setShowLog(true)} className="text-sm font-bold text-[#14284B] bg-[#F4E9D4] px-3 py-1 rounded-full">📜 Logbuch</button>}
+          </div>
           <h3 className="text-2xl" style={{ fontFamily: "'DM Serif Display', serif" }}>{riddle.title}</h3>
           {riddle.imgUrl && <QuizImage src={riddle.imgUrl} className="w-full max-h-64 object-contain rounded-xl bg-white" placeholderClassName="w-full h-40 rounded-xl bg-slate-100 animate-pulse" />}
           {riddle.text && <p className="text-lg leading-relaxed whitespace-pre-line">{riddle.text}</p>}

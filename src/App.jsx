@@ -343,7 +343,10 @@ export default function App() {
           {role === 'host' && <button onClick={toggleModerator} className={`flex items-center gap-1 text-sm font-bold px-3 py-1 rounded-full transition-colors ${moderatorMode ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-[#2B4470]'}`} title="Moderatoren-Ansicht: Lösung, Notizen & Vorschau – der Beamer läuft in einem eigenen Fenster"><Mic size={18}/> <span className="hidden md:inline">{moderatorMode ? 'Moderation an' : 'Moderation'}</span></button>}
           {(role === 'host' || role === 'beamer') && <button onClick={toggleSound} className="text-slate-400 hover:text-[#2B4470] transition-colors" title={soundOn ? 'Sound ausschalten' : 'Sound einschalten'}>{soundOn ? <Volume2 size={20}/> : <VolumeX size={20}/>}</button>}
           {(role === 'host' || role === 'beamer') && <button onClick={toggleFullscreen} className="text-slate-400 hover:text-[#2B4470] transition-colors" title="Vollbild an/aus"><Maximize size={20}/></button>}
-          {role && <button onClick={() => { if(role==='host' && currentRoomCode) { if (!window.confirm('Quiz wirklich beenden? Der Raum wird für alle geschlossen.')) return; deleteRoomWithPlayers(currentRoomCode).catch(console.error); } leaveRoom(); }} className="text-slate-400 hover:text-red-500 transition-colors"><LogOut size={20}/></button>}
+          {role && <button onClick={() => {
+            if (role === 'host' && currentRoomCode) { if (!window.confirm('Quiz wirklich beenden? Der Raum wird für alle geschlossen.')) return; deleteRoomWithPlayers(currentRoomCode).catch(console.error); }
+            else if (role === 'player' && activeRoom && !window.confirm('Wirklich das Quiz verlassen?\n\nIhr landet auf der Startseite und müsst mit dem Raumcode neu beitreten.')) return;
+            leaveRoom(); }} className="text-slate-400 hover:text-red-500 transition-colors" title={role === 'player' ? 'Quiz verlassen' : 'Beenden'}><LogOut size={20}/></button>}
           </div>
         </div>
       </header>
