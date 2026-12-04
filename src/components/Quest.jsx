@@ -9,7 +9,22 @@ import { Sound } from '../lib/sound';
 // Pro Stage mehrere Rätsel in freier Reihenfolge; erst wenn alle gelöst sind, öffnet sich die nächste Stage.
 // Der Fortschritt gehört dem TEAM: mehrere Geräte eines Teams teilen ihn automatisch.
 
-export const QUEST_BONUS = [3, 2, 1]; // Bonus für die schnellsten Teams, die alles gelöst haben
+// Bonus für die schnellsten Teams, die alles gelöst haben – einstellbar, Standard: passend zur Teamanzahl
+export const QUEST_BONUS_MODES = [
+  { value: 'auto', label: 'Automatisch nach Teamanzahl', hint: 'bis 3 Teams: 1 · 4–6 Teams: 2/1 · ab 7 Teams: 3/2/1' },
+  { value: '1', label: 'Nur das schnellste Team (1 Punkt)' },
+  { value: '2', label: 'Die zwei schnellsten (2/1)' },
+  { value: '3', label: 'Die drei schnellsten (3/2/1)' },
+  { value: 'off', label: 'Kein Bonus' },
+];
+export const getQuestBonusMode = (q) => q?.questBonusMode || (q?.questBonus === false ? 'off' : 'auto');
+export const getQuestBonus = (q, teamCount) => {
+  const mode = getQuestBonusMode(q);
+  if (mode === 'off') return [];
+  const n = mode === 'auto' ? (teamCount <= 3 ? 1 : teamCount <= 6 ? 2 : 3) : Math.min(3, Math.max(1, parseInt(mode, 10) || 1));
+  return Array.from({ length: n }, (_, i) => n - i); // z.B. [2, 1]
+};
+export const describeQuestBonus = (bonus) => bonus.length === 0 ? '' : bonus.length === 1 ? `${bonus[0]} Bonuspunkt für das schnellste Team` : `Bonus ${bonus.join('/')} für die ${bonus.length} schnellsten Teams`;
 
 export const makeRiddle = () => ({ id: Math.random().toString(36).slice(2, 9), title: '', text: '', imgUrl: '', answers: '', hint: '', points: 2 });
 export const makeStage = (n = 1) => ({ name: `Stage ${n}`, riddles: [makeRiddle(), makeRiddle()] });
@@ -62,12 +77,13 @@ export const computeQuestResults = (room, players, q) => {
     return { name: id, solved: st.solvedCount, total: st.total, riddlePoints, hintCount, hintDeduction, done: st.done, time: st.done ? st.finishedAt - room.questStartedAt : null };
   });
   // Bonus für die schnellsten Finisher (gleiche Zeit = gleicher Platz)
+  const bonusTable = getQuestBonus(q, teamIds.length);
   const finishers = rows.filter(r => r.done).sort((a, b) => a.time - b.time);
   rows.forEach(r => {
     r.bonus = 0;
-    if (r.done && q?.questBonus !== false) {
+    if (r.done) {
       const place = finishers.filter(f => f.time < r.time).length;
-      r.bonus = QUEST_BONUS[place] || 0;
+      r.bonus = bonusTable[place] || 0;
     }
     r.points = Math.max(0, r.riddlePoints - r.hintDeduction + r.bonus);
   });
@@ -194,7 +210,7 @@ export function QuestHostView({ room, q, players, isBeamer, soundOn, onNext, isL
         <div className="bg-[#FFFBF3] border border-[#E6D6B8] rounded-3xl p-6 text-lg text-[#14284B] font-semibold space-y-1">
           <div>📱 Löst die Rätsel auf euren Handys. In jeder Stage wählt ihr frei, welches Rätsel ihr angeht – erst wenn alle gelöst sind, geht's zur nächsten Insel.</div>
           <div>💡 Hinweise: {hintMode(q) === 'none' ? 'gibt es diesmal nicht.' : hintMode(q) === 'points' ? `kosten ${hintPoints(q)} Punkt(e).` : `kosten ${hintSeconds(q)} Sekunden Sperre.`}</div>
-          <div>🏆 Punkte pro gelöstem Rätsel{q.questBonus !== false ? ' · Bonus 3/2/1 für die schnellsten Teams, die alles schaffen' : ''}.</div>
+          <div>🏆 Punkte pro gelöstem Rätsel{(() => { const b = describeQuestBonus(getQuestBonus(q, new Set((players || []).map(p => getTeamId(p))).size)); return b ? ` · ${b}, wenn alles geschafft ist` : ''; })()}.</div>
         </div>
       )}
 

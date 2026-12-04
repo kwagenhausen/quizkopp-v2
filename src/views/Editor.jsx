@@ -9,7 +9,7 @@ import { uploadQuizImage } from '../lib/images';
 import { DEFAULT_GEO, QUESTION_TYPES, applyTypeDefaults, createItem, getItemTitle, getTypeInfo, getWarnings, makeKey, withKey } from '../lib/questionTypes';
 import { EditorPreview } from './EditorPreview';
 import { SLIDE_LAYOUTS, SLIDE_THEMES, getSlideLayout } from '../components/Slides';
-import { makeRiddle, makeStage } from '../components/Quest';
+import { QUEST_BONUS_MODES, getQuestBonusMode, makeRiddle, makeStage } from '../components/Quest';
 import { QuestImportModal, QuestPromptModal } from '../components/QuestAI';
 
 export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
@@ -493,7 +493,10 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
                   </div>
                   <div>
                     <FieldLabel>🏆 Bonus</FieldLabel>
-                    <Toggle checked={q.questBonus !== false} onChange={v => updateItem(q._key, { questBonus: v })} label="3/2/1 für die schnellsten" hint="Nur Teams, die alles lösen" />
+                    <select className="w-full bg-white p-2 rounded-lg border border-[#E6D6B8] text-sm font-medium" value={getQuestBonusMode(q)} onChange={e => updateItem(q._key, { questBonusMode: e.target.value, questBonus: e.target.value !== 'off' })}>
+                      {QUEST_BONUS_MODES.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+                    </select>
+                    <p className="text-xs text-slate-500 mt-2">{QUEST_BONUS_MODES.find(m => m.value === getQuestBonusMode(q))?.hint || 'Nur für Teams, die alles lösen'}</p>
                   </div>
                 </div>
 

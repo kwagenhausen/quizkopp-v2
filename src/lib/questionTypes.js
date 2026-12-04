@@ -63,7 +63,7 @@ export const applyTypeDefaults = (q, type) => {
   if (type === 'glasen') { n.glasenTarget = n.glasenTarget || 10; n.glasenVisible = n.glasenVisible ?? 3; if (!n.q) n.q = 'Glasen'; }
   if (type === 'quest') {
     n.questMinutes = n.questMinutes || 10; n.questHintMode = n.questHintMode || 'time'; n.questHintSeconds = n.questHintSeconds || 30; n.questHintPoints = n.questHintPoints || 1;
-    n.questBonus = n.questBonus ?? true;
+    n.questBonus = n.questBonus ?? true; n.questBonusMode = n.questBonusMode || (n.questBonus === false ? 'off' : 'auto');
     if (!n.questStages || !n.questStages.length) n.questStages = [makeStage(1), makeStage(2), makeStage(3)];
     if (!n.q) n.q = 'Die Flaschenpost';
   }
