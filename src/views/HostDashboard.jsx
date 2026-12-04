@@ -813,12 +813,15 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
               })}
             </div>}
 
-            {room.status === 'revealed' && !geoPinsStage && q.note && (
-              <div className="bg-blue-50 border border-blue-200 p-8 rounded-2xl mb-6 mt-6 shadow-inner">
-                <p className="text-blue-600 font-bold uppercase tracking-widest mb-2 flex items-center gap-2">
-                   <MessageSquare size={20}/> Hintergrundinfo / Fun Fact
+            {room.status === 'revealed' && !geoPinsStage && (q.note || q.noteImg) && (
+              <div className="qk-funfact bg-[#FFFBF3] border-l-8 border-[#D4A12A] p-8 rounded-2xl mb-6 mt-6 shadow-lg" style={{ color: '#14284B' }}>
+                <p className="font-black uppercase tracking-widest mb-4 flex items-center gap-2" style={{ color: '#B98A1C' }}>
+                   <MessageSquare size={22}/> Schon gewusst?
                 </p>
-                <p className="text-xl font-medium text-[#14284B] leading-relaxed whitespace-pre-line">{q.note}</p>
+                <div className={q.noteImg ? 'grid md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-8 items-center' : ''}>
+                  {q.noteImg && <QuizImage src={q.noteImg} className="w-full max-h-[420px] object-contain rounded-xl bg-white" placeholderClassName="w-full h-64 rounded-xl bg-slate-100 animate-pulse" />}
+                  {q.note && <p className="text-2xl lg:text-3xl font-semibold leading-relaxed whitespace-pre-line" style={{ color: '#14284B' }}>{q.note}</p>}
+                </div>
               </div>
             )}
           </div>
@@ -912,9 +915,9 @@ export function RegiePanel({ q, nextQ, room }) {
           <div className="text-base whitespace-pre-line text-slate-100 leading-relaxed">{q.hostNotes}</div>
         </div>
       )}
-      {!isInfoItem(q) && q.note && (
+      {!isInfoItem(q) && (q.note || q.noteImg) && (
         <div>
-          <div className="text-xs font-bold uppercase tracking-widest text-[#B9A274] mb-1">💡 Fun Fact (kommt bei der Auflösung)</div>
+          <div className="text-xs font-bold uppercase tracking-widest text-[#B9A274] mb-1">💡 Fun Fact (kommt bei der Auflösung){q.noteImg ? ' · mit Bild 🖼️' : ''}</div>
           <div className="text-sm whitespace-pre-line text-slate-300">{q.note}</div>
         </div>
       )}

@@ -259,10 +259,11 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
                     )}
                 </div>
 
-                {q.note && (
+                {(q.note || q.noteImg) && (
                     <div className="bg-blue-50 border border-blue-200 p-6 rounded-3xl text-left shadow-sm">
                         <span className="text-xs uppercase font-bold tracking-widest text-blue-500 block mb-2">💡 Schon gewusst?</span>
-                        <p className="text-[#14284B] text-sm leading-relaxed whitespace-pre-line">{q.note}</p>
+                        {q.noteImg && <QuizImage src={q.noteImg} className="w-full max-h-56 object-contain rounded-xl bg-white mb-3" placeholderClassName="w-full h-32 rounded-xl bg-slate-100 animate-pulse mb-3" />}
+                        {q.note && <p className="text-[#14284B] text-sm leading-relaxed whitespace-pre-line">{q.note}</p>}
                     </div>
                 )}
             </div>
@@ -420,10 +421,11 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
                  )}
              </div>
 
-             {q.note && (
+             {(q.note || q.noteImg) && (
                  <div className="bg-blue-50 border border-blue-200 p-6 rounded-3xl text-left shadow-sm">
                      <span className="text-xs uppercase font-bold tracking-widest text-blue-500 block mb-2">💡 Schon gewusst?</span>
-                     <p className="text-[#14284B] text-sm leading-relaxed whitespace-pre-line">{q.note}</p>
+                     {q.noteImg && <QuizImage src={q.noteImg} className="w-full max-h-56 object-contain rounded-xl bg-white mb-3" placeholderClassName="w-full h-32 rounded-xl bg-slate-100 animate-pulse mb-3" />}
+                     {q.note && <p className="text-[#14284B] text-sm leading-relaxed whitespace-pre-line">{q.note}</p>}
                  </div>
              )}
          </div>

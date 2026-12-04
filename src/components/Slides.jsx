@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { QuizImage } from './ui';
 import { getRoundNumber } from '../lib/helpers';
 
@@ -89,7 +89,7 @@ const Pill = ({ t, children }) => (
   </div>
 );
 
-const GoldBar = ({ t }) => <div style={{ width: 190, height: 10, borderRadius: 5, background: t === SLIDE_THEMES.cream ? '#D4A12A' : t.accent, margin: '28px 0' }} />;
+const GoldBar = ({ t }) => <div style={{ width: em(190), height: em(10), borderRadius: 5, background: t === SLIDE_THEMES.cream ? '#D4A12A' : t.accent, margin: `${em(28)} 0`, flexShrink: 0 }} />;
 
 const PauseCountdown = ({ minutes, t }) => {
   const total = Math.max(0, Math.round((Number(minutes) || 0) * 60));
@@ -104,19 +104,53 @@ const PauseCountdown = ({ minutes, t }) => {
   if (!total) return null;
   const mm = String(Math.floor(left / 60)).padStart(2, '0');
   const ss = String(left % 60).padStart(2, '0');
-  return <div style={{ fontFamily: "'DM Serif Display', serif", fontSize: 230, lineHeight: 1, color: t.accent, letterSpacing: '0.04em' }}>{mm}:{ss}</div>;
+  return <div style={{ fontFamily: "'DM Serif Display', serif", fontSize: em(230), lineHeight: 1, color: t.accent, letterSpacing: '0.04em' }}>{mm}:{ss}</div>;
 };
 
 const BulletList = ({ items, visible, t, big = true }) => {
   const twoCols = items.length > 5;
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: twoCols ? 'repeat(2, minmax(0, 1fr))' : 'minmax(0, 1fr)', columnGap: 56, rowGap: twoCols ? 22 : 28 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: twoCols ? 'repeat(2, minmax(0, 1fr))' : 'minmax(0, 1fr)', columnGap: em(56), rowGap: em(twoCols ? 22 : 28) }}>
       {items.map((b, i) => (
-        <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: 20, opacity: i < visible ? 1 : 0, transform: i < visible ? 'none' : 'translateY(20px)', transition: 'opacity .5s ease, transform .5s ease' }}>
-          <AnchorIcon color={t.accent} size={twoCols ? 34 : 42} />
-          <span style={{ fontSize: twoCols ? (big ? 34 : 30) : (big ? 42 : 34), fontWeight: 700, lineHeight: 1.25, color: t.text }}>{b}</span>
+        <div key={i} style={{ display: 'flex', alignItems: 'flex-start', gap: em(20), opacity: i < visible ? 1 : 0, transform: i < visible ? 'none' : 'translateY(20px)', transition: 'opacity .5s ease, transform .5s ease' }}>
+          <span style={{ fontSize: em(twoCols ? 34 : 42), lineHeight: 0, flexShrink: 0 }}><AnchorIcon color={t.accent} size="1em" /></span>
+          <span style={{ fontSize: em(twoCols ? (big ? 34 : 30) : (big ? 42 : 34)), fontWeight: 700, lineHeight: 1.25, color: t.text, minWidth: 0 }}>{b}</span>
         </div>
       ))}
+    </div>
+  );
+};
+
+// Inhalt automatisch verkleinern, bis er in seinen Bereich passt (lange Wörter, viel Text).
+// Alle Schriftgrößen im Inhalt sind in em angegeben – 1em = 100px bei voller Größe.
+const em = (px) => `${px / 100}em`;
+const FitBox = ({ style, innerStyle, deps = [], children }) => {
+  const box = useRef(null);
+  const inner = useRef(null);
+  const fit = () => {
+    const b = box.current, i = inner.current;
+    if (!b || !i) return;
+    let size = 100;
+    i.style.overflowWrap = 'normal'; // erst verkleinern – lange Wörter nur im Notfall umbrechen
+    b.style.fontSize = size + 'px';
+    // 1) Überschriften mit zu langen Wörtern einzeln schmaler machen (Fließtext bleibt groß)
+    i.querySelectorAll('h1').forEach(h => {
+      if (!h.dataset.fs) h.dataset.fs = h.style.fontSize;
+      h.style.fontSize = h.dataset.fs;
+      const base = parseFloat(h.dataset.fs);
+      let f = 1;
+      while (f > 0.45 && h.scrollWidth > h.clientWidth + 1) { f -= 0.05; h.style.fontSize = (base * f) + 'em'; }
+    });
+    // 2) Wenn alles zusammen zu hoch ist, den ganzen Inhalt verkleinern
+    const overflows = () => i.offsetHeight > b.clientHeight + 1 || i.scrollWidth > i.clientWidth + 1;
+    while (size > 30 && overflows()) { size -= 3; b.style.fontSize = size + 'px'; }
+    if (overflows()) i.style.overflowWrap = 'break-word';
+  };
+  useLayoutEffect(fit, deps);
+  useEffect(() => { if (document.fonts && document.fonts.ready) document.fonts.ready.then(fit).catch(() => {}); }, deps);
+  return (
+    <div ref={box} style={{ position: 'absolute', overflow: 'hidden', display: 'flex', flexDirection: 'column', fontSize: 100, ...style }}>
+      <div ref={inner} lang="de" style={{ width: '100%', hyphens: 'manual', ...innerStyle }}>{children}</div>
     </div>
   );
 };
@@ -144,24 +178,25 @@ export const SlideCanvas = ({ q, room }) => {
   const roundNo = room && layout === 'round' ? getRoundNumber(room.questions || [], room.currentQuestionIndex) : null;
   const contentLeft = showCaptain && ['title', 'round', 'pause'].includes(layout) ? 600 : 110;
 
+  const fitDeps = [q.q, q.note, layout, showCaptain, bullets.join('\n'), q.pauseMinutes, q.imgUrl];
   let content = null;
   if (layout === 'title' || layout === 'round') {
     content = (
-      <div style={{ position: 'absolute', left: contentLeft, right: 110, top: 0, bottom: 110, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+      <FitBox deps={fitDeps} style={{ left: contentLeft, right: 110, top: 50, bottom: 130, justifyContent: 'center' }}>
         {layout === 'round' && <div><Pill t={t}>RUNDE {roundNo || ''}</Pill></div>}
-        <h1 style={{ ...titleFont, fontSize: (q.q || '').length > 28 ? 104 : 136, marginTop: layout === 'round' ? 30 : 0 }}>{q.q || (layout === 'round' ? 'Neue Runde' : 'Der Quizkopp')}</h1>
+        <h1 style={{ ...titleFont, fontSize: em((q.q || '').length > 28 ? 104 : 136), marginTop: layout === 'round' ? 30 : 0 }}>{q.q || (layout === 'round' ? 'Neue Runde' : 'Der Quizkopp')}</h1>
         <GoldBar t={t} />
-        {q.note && <p style={{ margin: 0, fontSize: 44, fontWeight: 700, color: t.sub, lineHeight: 1.3, whiteSpace: 'pre-line' }}>{q.note}</p>}
-        {layout === 'round' && bullets.length > 0 && <div style={{ marginTop: 34 }}><BulletList items={bullets} visible={bullets.length} t={t} big={false} /></div>}
-      </div>
+        {q.note && <p style={{ margin: 0, fontSize: em(44), fontWeight: 700, color: t.sub, lineHeight: 1.3, whiteSpace: 'pre-line' }}>{q.note}</p>}
+        {layout === 'round' && bullets.length > 0 && <div style={{ marginTop: em(34) }}><BulletList items={bullets} visible={bullets.length} t={t} big={false} /></div>}
+      </FitBox>
     );
   } else if (layout === 'rules') {
     content = (
-      <div style={{ position: 'absolute', left: 110, right: showCaptain ? 430 : 110, top: 80, bottom: 130, display: 'flex', flexDirection: 'column' }}>
-        <h1 style={{ ...titleFont, fontSize: 92 }}>{q.q || 'Die Regeln'}</h1>
+      <FitBox deps={fitDeps} style={{ left: 110, right: showCaptain ? 430 : 110, top: 80, bottom: 130 }}>
+        <h1 style={{ ...titleFont, fontSize: em(92) }}>{q.q || 'Die Regeln'}</h1>
         <GoldBar t={t} />
         <BulletList items={bullets} visible={visible} t={t} />
-      </div>
+      </FitBox>
     );
   } else if (layout === 'imageText') {
     content = (
@@ -171,30 +206,32 @@ export const SlideCanvas = ({ q, room }) => {
             ? <QuizImage src={q.imgUrl} className="w-full h-full object-cover" placeholderClassName="w-full h-full flex items-center justify-center text-white/40 text-3xl animate-pulse" />
             : <div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 32, color: t.sub }}>Bild einfügen</div>}
         </div>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <h1 style={{ ...titleFont, fontSize: (q.q || '').length > 30 ? 72 : 92 }}>{q.q || 'Überschrift'}</h1>
-          <GoldBar t={t} />
-          {q.note && <p style={{ margin: 0, fontSize: 38, fontWeight: 600, lineHeight: 1.4, color: t.text, whiteSpace: 'pre-line' }}>{q.note}</p>}
+        <div style={{ flex: 1, minWidth: 0, height: '100%', position: 'relative' }}>
+          <FitBox deps={fitDeps} style={{ inset: 0, justifyContent: 'center' }}>
+            <h1 style={{ ...titleFont, fontSize: em((q.q || '').length > 30 ? 72 : 92) }}>{q.q || 'Überschrift'}</h1>
+            <GoldBar t={t} />
+            {q.note && <p style={{ margin: 0, fontSize: em(38), fontWeight: 600, lineHeight: 1.4, color: t.text, whiteSpace: 'pre-line' }}>{q.note}</p>}
+          </FitBox>
         </div>
       </div>
     );
   } else if (layout === 'quote') {
     content = (
-      <div style={{ position: 'absolute', left: 160, right: showCaptain ? 470 : 160, top: 0, bottom: 110, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
-        <div style={{ fontFamily: "'DM Serif Display', serif", fontSize: 220, lineHeight: 0.6, color: t.accent, opacity: 0.6 }}>„</div>
-        <p style={{ fontFamily: "'DM Serif Display', serif", fontStyle: 'italic', margin: 0, fontSize: (q.q || '').length > 90 ? 64 : 84, lineHeight: 1.18, color: t.title }}>{q.q || 'Wusstet ihr schon …?'}</p>
-        {q.note && <p style={{ margin: '36px 0 0', fontSize: 34, fontWeight: 800, color: t.sub, letterSpacing: '0.04em' }}>— {q.note}</p>}
-      </div>
+      <FitBox deps={fitDeps} style={{ left: 160, right: showCaptain ? 470 : 160, top: 60, bottom: 130, justifyContent: 'center' }}>
+        <div style={{ fontFamily: "'DM Serif Display', serif", fontSize: em(220), lineHeight: 0.6, color: t.accent, opacity: 0.6 }}>„</div>
+        <p style={{ fontFamily: "'DM Serif Display', serif", fontStyle: 'italic', margin: 0, fontSize: em((q.q || '').length > 90 ? 64 : 84), lineHeight: 1.18, color: t.title }}>{q.q || 'Wusstet ihr schon …?'}</p>
+        {q.note && <p style={{ margin: `${em(36)} 0 0`, fontSize: em(34), fontWeight: 800, color: t.sub, letterSpacing: '0.04em' }}>— {q.note}</p>}
+      </FitBox>
     );
   } else if (layout === 'pause') {
     content = (
-      <div style={{ position: 'absolute', left: contentLeft, right: 110, top: 0, bottom: 110, display: 'flex', flexDirection: 'column', justifyContent: 'center' }}>
+      <FitBox deps={fitDeps} style={{ left: contentLeft, right: 110, top: 50, bottom: 130, justifyContent: 'center' }}>
         <div><Pill t={t}>PAUSE</Pill></div>
-        <h1 style={{ ...titleFont, fontSize: 120, marginTop: 30 }}>{q.q || 'Kurze Pause'}</h1>
+        <h1 style={{ ...titleFont, fontSize: em(120), marginTop: 30 }}>{q.q || 'Kurze Pause'}</h1>
         <GoldBar t={t} />
         <PauseCountdown minutes={q.pauseMinutes} t={t} />
-        {q.note && <p style={{ margin: '20px 0 0', fontSize: 42, fontWeight: 700, color: t.sub, whiteSpace: 'pre-line' }}>{q.note}</p>}
-      </div>
+        {q.note && <p style={{ margin: `${em(20)} 0 0`, fontSize: em(42), fontWeight: 700, color: t.sub, whiteSpace: 'pre-line' }}>{q.note}</p>}
+      </FitBox>
     );
   }
 

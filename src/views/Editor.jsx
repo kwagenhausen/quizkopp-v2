@@ -10,7 +10,7 @@ import { DEFAULT_GEO, QUESTION_TYPES, applyTypeDefaults, createItem, getItemTitl
 import { EditorPreview } from './EditorPreview';
 import { SLIDE_LAYOUTS, SLIDE_THEMES, getSlideLayout } from '../components/Slides';
 import { QUEST_BONUS_MODES, getQuestBonusMode, makeRiddle, makeStage } from '../components/Quest';
-import { QuestImportModal, QuestPromptModal } from '../components/QuestAI';
+import { QuestImportModal, QuestPromptModal, QuestReviseModal } from '../components/QuestAI';
 
 export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
   const [title, setTitle] = useState(initialQuiz ? initialQuiz.title : '');
@@ -470,6 +470,7 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
                 <div className="flex flex-wrap items-center gap-2 bg-gradient-to-r from-[#14284B] to-[#1E3A66] text-[#F4E9D4] rounded-2xl p-3">
                   <span className="text-sm font-bold px-1 flex-1 min-w-[180px]">🤖 Mit KI befüllen</span>
                   <button onClick={() => setQuestAI({ mode: 'prompt', key: q._key })} className="bg-[#D4A12A] text-white px-4 py-2 rounded-xl font-bold text-sm">✨ KI-Vorlage kopieren</button>
+                  {stages.some(st => (st.riddles || []).some(r => (r.text || '').trim() || (r.answers || '').trim())) && <button onClick={() => setQuestAI({ mode: 'revise', key: q._key })} className="bg-[#F4E9D4] text-[#14284B] px-4 py-2 rounded-xl font-bold text-sm">🔁 Mit KI überarbeiten</button>}
                   <button onClick={() => setQuestAI({ mode: 'import', key: q._key })} className="border border-[#F4E9D4]/50 px-4 py-2 rounded-xl font-bold text-sm hover:bg-white/10">📥 Quest einfügen</button>
                 </div>
                 <div>
@@ -729,6 +730,10 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
             <div>
               <FieldLabel>💡 Fun Fact zur Auflösung (optional)</FieldLabel>
               <textarea placeholder="Wird nach dem Auflösen auf dem Beamer gezeigt …" className="w-full bg-slate-50 p-3 rounded-xl border border-[#E6D6B8] text-[#14284B] text-sm resize-none h-20 outline-none focus:border-[#D4A12A]" value={q.note || ''} onChange={e => updateItem(q._key, { note: e.target.value })} />
+              <div className="mt-2">
+                <div className="text-xs font-bold text-slate-400 mb-1">🖼️ Bild zum Fun Fact (optional)</div>
+                <ImageInput value={q.noteImg || ''} onChange={v => updateItem(q._key, { noteImg: v })} />
+              </div>
             </div>
           )}
 
@@ -902,13 +907,17 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
         const item = qs.find(x => x._key === questAI.key);
         if (!item) return null;
         if (questAI.mode === 'prompt') return <QuestPromptModal q={item} onClose={() => setQuestAI(null)} />;
-        return <QuestImportModal q={item} onClose={() => setQuestAI(null)} onApply={(data, mode) => {
+        if (questAI.mode === 'revise') return <QuestReviseModal q={item} onClose={() => setQuestAI(null)} onPaste={() => setQuestAI({ mode: 'import', key: questAI.key, revise: true })} />;
+        return <QuestImportModal q={item} revise={!!questAI.revise} onClose={() => setQuestAI(null)} onApply={(incoming, mode) => {
           setQs(prev => prev.map(x => {
             if (x._key !== questAI.key) return x;
+            // eingefügte Bilder über die Rätsel-ID behalten
+            const oldById = Object.fromEntries((x.questStages || []).flatMap(st => st.riddles || []).map(r => [r.id, r]));
+            const data = { ...incoming, stages: incoming.stages.map(st => ({ ...st, riddles: st.riddles.map(r => oldById[r.id]?.imgUrl && !r.imgUrl ? { ...r, imgUrl: oldById[r.id].imgUrl } : r) })) };
             if (mode === 'append') return { ...x, questStages: [...(x.questStages || []), ...data.stages] };
             return { ...x, questStages: data.stages, q: data.title || x.q, note: data.intro || x.note, questMinutes: data.minutes || x.questMinutes };
           }));
-          showToast(`🍾 ${data.stages.reduce((n, st) => n + st.riddles.length, 0)} Rätsel übernommen`);
+          showToast(questAI.revise ? "🔁 Änderungen übernommen" : `🍾 ${incoming.stages.reduce((n, st) => n + st.riddles.length, 0)} Rätsel übernommen`);
         }} />;
       })()}
 

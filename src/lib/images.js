@@ -36,8 +36,11 @@ export const fetchFsImage = (ref) => {
   return imagePromiseCache.get(id);
 };
 
+// Alle Bilder eines Eintrags: Hauptbild, Fun-Fact-Bild und Bilder der Flaschenpost-Rätsel
+export const getItemImageRefs = (q) => [q?.imgUrl, q?.noteImg, ...((q?.questStages || []).flatMap(st => (st.riddles || []).map(r => r.imgUrl)))].filter(Boolean);
+
 export const preloadImages = (questions) => {
-  (questions || []).forEach(qq => { if (isFsImage(qq?.imgUrl)) fetchFsImage(qq.imgUrl); });
+  (questions || []).forEach(qq => getItemImageRefs(qq).forEach(ref => { if (isFsImage(ref)) fetchFsImage(ref); }));
 };
 
 export const loadImageElement = (blob) => new Promise((resolve, reject) => {
@@ -115,7 +118,7 @@ const IMAGE_GRACE_MS = 24 * 60 * 60 * 1000; // frisch eingefügte Bilder 24 h la
 
 const collectUsedImageIds = async () => {
   const used = new Set();
-  const add = (qs) => (qs || []).forEach(q => { if (isFsImage(q?.imgUrl)) used.add(q.imgUrl.slice(FS_IMG_PREFIX.length)); });
+  const add = (qs) => (qs || []).forEach(q => getItemImageRefs(q).forEach(ref => { if (isFsImage(ref)) used.add(ref.slice(FS_IMG_PREFIX.length)); }));
   const [tpl, rooms] = await Promise.all([getDocs(collection(db, 'quiz_templates')), getDocs(collection(db, 'rooms'))]);
   tpl.docs.forEach(d => add(d.data().questions));
   rooms.docs.forEach(d => add(d.data().questions));
