@@ -41,6 +41,7 @@ REGELN FÜR DIE LÖSUNGEN
 - Jede Lösung muss eindeutig sein. Prüfe jedes Rätsel kritisch: Gibt es eine zweite plausible Antwort? Dann formuliere das Rätsel um oder gib alle gültigen Varianten an.
 - Gleichwertige Schreibweisen mit „ | “ trennen, z.B. "Michel | St. Michaelis".
 - Groß/klein, Umlaute, Artikel und kleine Tippfehler werden automatisch toleriert; Zahlen müssen exakt stimmen. Setze "exakt": true nur bei Codewörtern, wo jeder Buchstabe zählt.
+- Setze "ratebremse": true, wenn die möglichen Antworten im Rätsel selbst stehen (z.B. Auswahl aus wenigen genannten Begriffen) – dann wird Durchprobieren kurz gesperrt. Besser noch: Frag so, dass man nicht raten kann (z.B. die komplette Reihenfolge als Buchstabencode).
 - Bei Kombinations-Rätseln darfst du auf Lösungen früherer Rätsel verweisen (aber nicht auf spätere).
 - Bei Bilderrätseln beschreibe in "bildidee" genau, welches Bild ich einfügen soll; der Rätseltext muss dazu passen.
 - Jedes Rätsel bekommt einen hilfreichen Hinweis, der die Lösung NICHT verrät.
@@ -65,6 +66,7 @@ Antworte zuerst mit 2–3 Sätzen zu deiner Idee. Danach gib die komplette Quest
           "hinweis": "Hilfreicher Tipp ohne die Lösung zu verraten",
           "punkte": 2,
           "exakt": false,
+          "ratebremse": false,
           "bildidee": ""
         }
       ]
@@ -89,6 +91,7 @@ export const exportQuest = (q) => ({
       hinweis: r.hint || '',
       punkte: r.points ?? 2,
       exakt: !!r.exact,
+      ratebremse: !!r.slowGuess,
       bildidee: r.imgIdea || '',
       ...(r.imgUrl ? { hatBild: true } : {}),
     })),
@@ -128,6 +131,7 @@ REGELN
 - Lösungen kurz (max. 3 Wörter) und eindeutig; gleichwertige Schreibweisen mit „ | “ trennen. Zahlen müssen exakt stimmen; "exakt": true nur bei Codewörtern.
 - Verweist ein Rätsel auf Lösungen anderer Rätsel, prüfe, dass diese Verweise nach deinen Änderungen noch stimmen – und nur auf frühere Stages verweisen.
 - Jedes Rätsel hat einen Hinweis, der die Lösung nicht verrät. Punkte 1–4 passend zur Schwierigkeit.
+- Setze "ratebremse": true, wenn die möglichen Antworten im Rätsel selbst stehen und man sie durchprobieren könnte.
 
 AUSGABE
 Schreibe zuerst in 2–4 Sätzen, was du geändert hast. Gib danach die KOMPLETTE Quest (auch alle unveränderten Rätsel) als EIN JSON-Codeblock im selben Format aus.
@@ -176,6 +180,7 @@ export const parseQuestImport = (raw) => {
         hint: String(pick(r, 'hinweis', 'hint') || '').trim(),
         points: Number.isFinite(points) && points >= 0 ? Math.min(20, points) : 2,
         exact: !!pick(r, 'exakt', 'exact'),
+        slowGuess: !!pick(r, 'ratebremse', 'slowGuess'),
         imgIdea: String(pick(r, 'bildidee', 'imageIdea', 'bild') || '').trim(),
       };
     });
@@ -341,7 +346,7 @@ const riddleStatus = (r, oldById) => {
   const o = oldById[r.id];
   if (!o) return 'new';
   const same = (a, b) => String(a ?? '').trim() === String(b ?? '').trim();
-  return same(o.title, r.title) && same(o.text, r.text) && same(o.answers, r.answers) && same(o.hint, r.hint) && Number(o.points ?? 2) === Number(r.points) && !!o.exact === !!r.exact ? 'same' : 'changed';
+  return same(o.title, r.title) && same(o.text, r.text) && same(o.answers, r.answers) && same(o.hint, r.hint) && Number(o.points ?? 2) === Number(r.points) && !!o.exact === !!r.exact && !!o.slowGuess === !!r.slowGuess ? 'same' : 'changed';
 };
 
 export function QuestImportModal({ q, onApply, onClose, revise = false }) {

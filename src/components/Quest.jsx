@@ -51,10 +51,14 @@ export const getTeamQuestState = (room, players, teamId, q) => {
   const stages = getQuestStages(q);
   const solved = {};
   const hints = {};
+  const wrong = {};      // falsche Versuche pro Rätsel (Ratebremse), über alle Team-Geräte summiert
+  const guessLock = {};  // Sperre pro Rätsel bis …
   let penaltyUntil = 0, penaltyFor = null;
   (players || []).filter(p => getTeamId(p) === teamId && p.quest && p.quest.questId === room.questId).forEach(p => {
     Object.entries(p.quest.solved || {}).forEach(([id, ts]) => { if (!solved[id] || ts < solved[id]) solved[id] = ts; });
     Object.keys(p.quest.hints || {}).forEach(id => { hints[id] = true; });
+    Object.entries(p.quest.wrong || {}).forEach(([id, n]) => { wrong[id] = (wrong[id] || 0) + n; });
+    Object.entries(p.quest.guessLock || {}).forEach(([id, ts]) => { guessLock[id] = Math.max(guessLock[id] || 0, ts); });
     if ((p.quest.penaltyUntil || 0) > penaltyUntil) { penaltyUntil = p.quest.penaltyUntil; penaltyFor = p.quest.penaltyFor || null; }
   });
   const all = stages.flatMap(st => st.riddles);
@@ -63,7 +67,7 @@ export const getTeamQuestState = (room, players, teamId, q) => {
   const done = all.length > 0 && stageIdx === -1;
   if (stageIdx === -1) stageIdx = stages.length;
   const finishedAt = done ? Math.max(...all.map(r => solved[r.id])) : null;
-  return { stages, solved, hints, penaltyUntil, penaltyFor, solvedCount, total: all.length, stageIdx, done, finishedAt };
+  return { stages, solved, hints, wrong, guessLock, penaltyUntil, penaltyFor, solvedCount, total: all.length, stageIdx, done, finishedAt };
 };
 
 export const computeQuestResults = (room, players, q) => {
@@ -285,14 +289,21 @@ export function QuestPlayerView({ room, q, player, players }) {
   const stage = st.stages[st.stageIdx];
   const riddle = stage?.riddles.find(r => r.id === openId) || null;
 
+  const guessLeft = (r) => (r && r.slowGuess ? Math.max(0, (st.guessLock[r.id] || 0) - now) : 0);
   const check = () => {
-    if (!riddle || timeUp || penaltyLeft > 0) return;
+    if (!riddle || timeUp || penaltyLeft > 0 || guessLeft(riddle) > 0) return;
     if (isAnswerCorrect(input, riddle.answers, !!riddle.exact)) {
       setFeedback('right'); vibrate(60);
       save({ solved: { ...(mine.solved || {}), [riddle.id]: Date.now() } });
       setTimeout(() => { setOpenId(null); setInput(''); setFeedback(null); }, 900);
     } else {
       setFeedback('wrong'); vibrate(200);
+      if (riddle.slowGuess) {
+        // Ratebremse: nur dieses Rätsel sperren – 10, 20, dann 30 Sekunden
+        const count = (st.wrong[riddle.id] || 0) + 1;
+        const secs = Math.min(30, 10 * count);
+        save({ wrong: { ...(mine.wrong || {}), [riddle.id]: ((mine.wrong || {})[riddle.id] || 0) + 1 }, guessLock: { ...(mine.guessLock || {}), [riddle.id]: Date.now() + secs * 1000 } });
+      }
     }
   };
   const buyHint = () => {
@@ -427,7 +438,7 @@ export function QuestPlayerView({ room, q, player, players }) {
               <button key={r.id} onClick={() => !solved && (setOpenId(r.id), setInput(''), setFeedback(null))} disabled={solved}
                 className={`w-full text-left flex items-center gap-4 p-4 rounded-2xl border-2 transition-all ${solved ? 'bg-emerald-50 border-emerald-300' : 'bg-[#FFFBF3] border-[#E6D6B8] active:scale-[0.98]'}`}>
                 <span className={`w-11 h-11 rounded-xl flex items-center justify-center font-black text-lg flex-shrink-0 ${solved ? 'bg-emerald-500 text-white' : 'bg-[#14284B] text-[#D4A12A]'}`}>{solved ? '✓' : i + 1}</span>
-                <span className="flex-1 min-w-0"><b className="block truncate">{r.title}</b><span className="text-xs text-slate-400">{solved ? 'Gelöst' : `${r.points} Punkt${r.points === 1 ? '' : 'e'}`}{st.hints[r.id] ? ' · Hinweis genutzt' : ''}</span></span>
+                <span className="flex-1 min-w-0"><b className="block truncate">{r.title}</b><span className="text-xs text-slate-400">{solved ? 'Gelöst' : `${r.points} Punkt${r.points === 1 ? '' : 'e'}`}{st.hints[r.id] ? ' · Hinweis genutzt' : ''}{!solved && guessLeft(r) > 0 ? <b className="text-[#D93A2B]"> · ⏳ {Math.ceil(guessLeft(r) / 1000)} s gesperrt</b> : ''}</span></span>
               </button>
             );
           })}
@@ -452,11 +463,12 @@ export function QuestPlayerView({ room, q, player, players }) {
           ) : (
             <>
               <input value={input} onChange={e => { setInput(e.target.value); setFeedback(null); }} onKeyDown={e => { if (e.key === 'Enter') check(); }}
-                disabled={penaltyLeft > 0} placeholder={penaltyLeft > 0 ? `Gesperrt – noch ${Math.ceil(penaltyLeft / 1000)} s` : 'Eure Lösung …'}
+                disabled={penaltyLeft > 0 || guessLeft(riddle) > 0} placeholder={penaltyLeft > 0 ? `Gesperrt – noch ${Math.ceil(penaltyLeft / 1000)} s` : guessLeft(riddle) > 0 ? `⏳ Nicht raten! Noch ${Math.ceil(guessLeft(riddle) / 1000)} s …` : 'Eure Lösung …'}
                 className={`w-full p-4 rounded-xl border-2 text-lg outline-none ${feedback === 'wrong' ? 'border-[#D93A2B] bg-red-50' : feedback === 'right' ? 'border-emerald-500 bg-emerald-50' : 'border-[#E6D6B8] bg-white focus:border-[#D4A12A]'}`} />
-              {feedback === 'wrong' && <p className="text-[#D93A2B] font-bold text-center">Leider nicht – versucht es nochmal!</p>}
+              {feedback === 'wrong' && <p className="text-[#D93A2B] font-bold text-center">{riddle.slowGuess ? `Leider nicht – dieses Rätsel ist kurz gesperrt. Probiert solange ein anderes!` : 'Leider nicht – versucht es nochmal!'}</p>}
+              {riddle.slowGuess && feedback !== 'wrong' && guessLeft(riddle) === 0 && <p className="text-xs text-slate-400 text-center">🎯 Ratebremse: Falsche Antworten sperren dieses Rätsel kurz.</p>}
               {feedback === 'right' && <p className="text-emerald-600 font-bold text-center">✓ Richtig!</p>}
-              <button onClick={check} disabled={penaltyLeft > 0 || !input.trim()} className="w-full bg-[#D4A12A] text-white py-4 rounded-2xl font-bold text-lg disabled:opacity-40">🔓 Prüfen</button>
+              <button onClick={check} disabled={penaltyLeft > 0 || guessLeft(riddle) > 0 || !input.trim()} className="w-full bg-[#D4A12A] text-white py-4 rounded-2xl font-bold text-lg disabled:opacity-40">🔓 Prüfen</button>
               {hintMode(q) !== 'none' && riddle.hint && !st.hints[riddle.id] && (
                 <button onClick={buyHint} className="w-full text-sm font-bold text-slate-500 py-2">💡 Hinweis holen ({hintMode(q) === 'points' ? `−${hintPoints(q)} Pkt` : `${hintSeconds(q)} s Sperre`})</button>
               )}
