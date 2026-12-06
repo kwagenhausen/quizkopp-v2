@@ -4,12 +4,15 @@ import { Bell, CheckCircle, ChevronLeft, ChevronRight, Clock, Download, Maximize
 import { GeoMap, MapErrorBoundary } from '../components/GeoMap';
 import { AnimatedRanking, Confetti, LifeRingTimer, Podium, QuizImage, RegattaRanking, ScaledStage, TeamAvatar, TextSlide, ZoomImage, useZoomProgress } from '../components/ui';
 import { db } from '../firebase';
-import { TEAM_STYLES, calculateDistance, countOrderCorrect, downloadCSV, fmtPts, getMediaType, getOrderItems, getOrderShuffle, getPlayerStyle, getPodiumGroups, getPodiumSize, getQuestionNumber, getQuestionTotal, getRoundNumber, getSolutionText, getSortedTeams, getYouTubeEmbedUrl, isGameItem, isInfoItem, isManualGraded, isSlideLike, toggleFullscreen } from '../lib/helpers';
+import { TEAM_STYLES, calculateDistance, countOrderCorrect, downloadCSV, fmtPts, getMediaType, getOrderItems, getOrderShuffle, getPlayerStyle, getPodiumGroups, getPodiumSize, getQuestionNumber, getQuestionTotal, getRoundNumber, getSolutionText, getSortedTeams, getTeamId, getYouTubeEmbedUrl, isGameItem, isInfoItem, isManualGraded, isSlideLike, toggleFullscreen } from '../lib/helpers';
 import { preloadImages } from '../lib/images';
 import { getItemTitle, getTypeInfo } from '../lib/questionTypes';
 import { Sound } from '../lib/sound';
 import { PlayerDashboard } from './PlayerDashboard';
 import { FitStage, SlideCanvas, getSlideBullets, usesBulletReveal } from '../components/Slides';
+import { NumberLine } from '../components/NumberLine';
+import { SwarmReveal } from '../components/Swarm';
+import { applySwarmDelta, computeSwarmResult, resolveSwarmKey } from '../lib/swarm';
 import { RegattaHostView } from '../components/Regatta';
 import { QuestHostView } from '../components/Quest';
 import { GlasenHostView } from '../components/Glasen';
@@ -187,6 +190,28 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
     }
   };
 
+  // --- Schwarmfrage: Schwärme zusammenlegen / trennen (rechnet die Punkte sofort um) ---
+  const updateSwarmMerges = async (merges) => {
+    const idx = room.currentQuestionIndex;
+    const { teamPoints } = computeSwarmResult(q, players, merges, idx);
+    const oldPoints = room.swarmAwarded?.[idx] || {};
+    const batch = writeBatch(db);
+    batch.update(doc(db, 'rooms', room.id), { [`swarmMerges.${idx}`]: merges, [`swarmAwarded.${idx}`]: teamPoints, teamScores: applySwarmDelta(room.teamScores, oldPoints, teamPoints) });
+    players.forEach(p => batch.update(doc(db, 'players', p.id), { wasCorrect: (teamPoints[getTeamId(p)] || 0) > 0 }));
+    await batch.commit();
+  };
+  const swarmMerge = (fromKey, toKey) => {
+    const cur = { ...(room.swarmMerges?.[room.currentQuestionIndex] || {}) };
+    if (resolveSwarmKey(cur, toKey) === fromKey) return;
+    cur[fromKey] = toKey;
+    runOnce(() => updateSwarmMerges(cur));
+  };
+  const swarmSplit = (rootKey) => {
+    const cur = room.swarmMerges?.[room.currentQuestionIndex] || {};
+    const next = Object.fromEntries(Object.entries(cur).filter(([k]) => resolveSwarmKey(cur, k) !== rootKey));
+    runOnce(() => updateSwarmMerges(next));
+  };
+
   const renderEstimationAnswers = () => {
     const answeredPlayers = players.filter(p => p.currentAnswer !== null && p.currentAnswer !== undefined && p.currentAnswer !== "");
     if (answeredPlayers.length === 0) return null;
@@ -202,8 +227,11 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
     });
 
     const target = parseFloat(String(q.correctValue).replace(',', '.'));
+    const lineEntries = Object.values(teams).map(t => ({ key: t.name, label: t.name, value: t.sum / t.count, style: getPlayerStyle(t.members[0], players), winner: t.isWinner }));
 
     return (
+      <>
+        <NumberLine entries={lineEntries} target={target} />
         <div className="grid md:grid-cols-2 xl:grid-cols-3 gap-6 mt-8 border-t border-[#E6D6B8] pt-8">
             <div className="col-span-full">
                 <h3 className="text-xl font-bold text-slate-600 mb-2">Die Schätzungen der Teams</h3>
@@ -240,6 +268,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
                 );
             })}
         </div>
+      </>
     );
   };
 
@@ -572,6 +601,29 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
 
             <h2 className="text-4xl md:text-5xl lg:text-6xl font-bold mb-10 leading-tight">{q.q || (q.type === 'buzzer' ? 'Schnelles Spiel: Buzzer aktiv!' : '')}</h2>
 
+            {q.type === 'multiple' && q.showOptionsOnBeamer !== false && (() => {
+              const revealed = room.status === 'revealed';
+              const answered = players.filter(p => p.currentAnswer !== null && p.currentAnswer !== undefined && p.currentAnswer !== '');
+              const counts = [0, 1, 2, 3].map(i => answered.filter(p => Number(p.currentAnswer) === i).length);
+              const showCounts = revealed && q.showAnswers !== false && answered.length > 0;
+              return (
+                <div className="grid md:grid-cols-2 gap-4 mb-8">
+                  {(q.options || []).map((o, i) => {
+                    const right = revealed && Number(q.correctIndex) === i;
+                    const dim = revealed && !right;
+                    return (
+                      <div key={i} className={`relative overflow-hidden flex items-center gap-5 p-5 rounded-2xl border-2 transition-all duration-500 ${right ? 'bg-emerald-50 border-emerald-500 shadow-lg scale-[1.02]' : 'bg-[#FFFBF3] border-[#E6D6B8]'} ${dim ? 'opacity-50' : ''}`}>
+                        {showCounts && <div className={`absolute inset-y-0 left-0 ${right ? 'bg-emerald-200/50' : 'bg-slate-200/60'} transition-all duration-700`} style={{ width: `${(counts[i] / answered.length) * 100}%` }} />}
+                        <span className={`relative w-14 h-14 rounded-xl flex items-center justify-center font-black text-2xl flex-shrink-0 ${right ? 'bg-emerald-500 text-white' : 'bg-[#14284B] text-[#D4A12A]'}`}>{right ? '✓' : 'ABCD'[i]}</span>
+                        <span className="relative flex-1 text-2xl md:text-3xl font-bold leading-snug" style={{ color: '#14284B' }}>{o}</span>
+                        {showCounts && <span className="relative text-lg font-black text-slate-500 whitespace-nowrap">{counts[i]} {counts[i] === 1 ? 'Tipp' : 'Tipps'}</span>}
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })()}
+
             {q.type === 'step' && room.status === 'active' && (
               <div className="mt-4 space-y-4 mb-8">
                 {q.steps && q.steps.slice(0, (room.currentStepIndex || 0) + 1).map((s, idx) => (
@@ -710,7 +762,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
               </div>
             )}
 
-            {room.status === 'revealed' && q.type !== 'buzzer' && q.type !== 'geo' && q.type !== 'order' && (
+            {room.status === 'revealed' && q.type !== 'buzzer' && q.type !== 'geo' && q.type !== 'order' && q.type !== 'swarm' && !(q.type === 'multiple' && q.showOptionsOnBeamer !== false) && (
               <div className="bg-emerald-50 border border-emerald-500/50 p-8 rounded-2xl mb-6 mt-auto">
                 <p className="text-emerald-500 font-bold uppercase tracking-widest mb-2">Korrekte Lösung</p>
                 <p className="text-4xl font-bold">
@@ -738,6 +790,27 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
             )}
 
             {room.status === 'revealed' && q.type === 'estimation' && q.showAnswers !== false && renderEstimationAnswers()}
+
+            {q.type === 'swarm' && room.status === 'active' && (
+              <div className="mb-8">
+                <p className="text-2xl md:text-3xl font-bold text-slate-500 mb-6">🐟 Keine richtige Antwort – schwimmt mit dem Schwarm! Was sagen wohl die anderen Teams?</p>
+                {q.swarmMode === 'choice' && (
+                  <div className="grid md:grid-cols-2 gap-4">
+                    {(q.options || []).map((o, i) => (o || '').trim() && (
+                      <div key={i} className="flex items-center gap-5 p-5 rounded-2xl border-2 bg-[#FFFBF3] border-[#E6D6B8]">
+                        <span className="w-14 h-14 rounded-xl flex items-center justify-center font-black text-2xl flex-shrink-0 bg-[#14284B] text-[#D4A12A]">{'ABCDEF'[i]}</span>
+                        <span className="flex-1 text-2xl md:text-3xl font-bold" style={{ color: '#14284B' }}>{o}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+            {q.type === 'swarm' && room.status === 'revealed' && (
+              <SwarmReveal groups={computeSwarmResult(q, players, room.swarmMerges?.[room.currentQuestionIndex] || {}, room.currentQuestionIndex).groups}
+                players={players} revealKey={room.currentQuestionIndex}
+                onMerge={!isBeamer ? swarmMerge : null} onSplit={!isBeamer ? swarmSplit : null} />
+            )}
             
             {room.status === 'revealed' && !geoPinsStage && isManualGraded(q) && <div className="space-y-4 mt-8 border-t border-[#E6D6B8] pt-8">
               <div className="flex flex-wrap items-center justify-between gap-4 mb-4">

@@ -92,6 +92,7 @@ export const exportQuest = (q) => ({
       punkte: r.points ?? 2,
       exakt: !!r.exact,
       ratebremse: !!r.slowGuess,
+      ...(r.kind === 'slide' ? { art: 'Schiebepuzzle (die App zerlegt das Bild – Lösung optional)' } : r.kind === 'grid' ? { art: 'Kapitänsrechnung (Zahlengitter in der App – Lösung optional)' } : {}),
       bildidee: r.imgIdea || '',
       ...(r.imgUrl ? { hatBild: true } : {}),
     })),
@@ -126,6 +127,7 @@ ${wishes.length ? wishes.join('\n') : '- (siehe oben)'}
 
 REGELN
 - Behalte bei jedem bestehenden Rätsel die "id" exakt bei – auch wenn du es komplett umschreibst. Neue Rätsel bekommen keine "id".
+- Rätsel mit "art" sind Puzzles, die die App selbst steuert (Schiebepuzzle oder Zahlengitter). Lass "art" und "id" unverändert; du darfst Titel, Text, Hinweis und Punkte anpassen.
 - Rätsel mit "hatBild": true haben ein Bild, das ich eingefügt habe. Wenn du so ein Rätsel änderst, muss der Text weiterhin zum Bild passen – oder du schreibst in "bildidee", welches neue Bild ich einfügen soll.
 - Die Teams sind an verschiedenen Orten und könnten googeln: Rätsel sollen durch Nachdenken, Kombinieren oder Entschlüsseln lösbar sein.
 - Lösungen kurz (max. 3 Wörter) und eindeutig; gleichwertige Schreibweisen mit „ | “ trennen. Zahlen müssen exakt stimmen; "exakt": true nur bei Codewörtern.

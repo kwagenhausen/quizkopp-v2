@@ -263,6 +263,7 @@ export const getSolutionText = (q) => {
   switch (q.type) {
     case 'multiple': return `${'ABCD'[q.correctIndex] || '?'}: ${(q.options || [])[q.correctIndex] || '–'}`;
     case 'order': return getOrderItems(q).map((s, i) => `${i + 1}. ${s}`).join('\n');
+    case 'swarm': return 'Keine feste Lösung – die Mehrheit gewinnt 🐟';
     case 'geo': return `Ziel-Pin bei ${Number(q.targetLat).toFixed(3)}, ${Number(q.targetLng).toFixed(3)}`;
     default: return q.correctValue || '– keine Lösung hinterlegt –';
   }

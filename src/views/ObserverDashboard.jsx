@@ -131,7 +131,7 @@ export function ObserverDashboard({ room, players }) {
              <div className="py-10 rounded-3xl border-2 text-center bg-slate-50 border-[#E6D6B8] text-[#14284B]">
                  <h3 className="text-lg font-bold text-slate-400 uppercase tracking-widest mb-4">Auflösung</h3>
                  <span className="text-2xl font-black bg-[#FFFBF3] px-6 py-3 rounded-xl shadow-sm border border-slate-200 inline-block text-[#0E1D38]">
-                     {q.type === 'multiple' ? q.options[q.correctIndex] : (q.correctValue || "Quizmaster entscheidet")}
+                     {q.type === 'multiple' ? q.options[q.correctIndex] : q.type === 'swarm' ? '🐟 Die Mehrheit gewinnt – schaut nach vorne!' : (q.correctValue || "Quizmaster entscheidet")}
                  </span>
              </div>
 

@@ -21,6 +21,7 @@ const demoAnswer = (q, i) => {
     case 'estimation': { const c = parseFloat(String(q.correctValue).replace(',', '.')) || 100; return String(Math.round(c * [0.9, 1.25, 1.04][i])); }
     case 'order': { const n = getOrderItems(q).length; return i === 0 ? [...Array(n).keys()] : getOrderShuffle(q); }
     case 'text': case 'zoom': case 'step': return ['Beispielantwort', q.correctValue || 'Richtige Antwort', '???'][i];
+    case 'swarm': return q.swarmMode === 'choice' ? [0, 0, 1][i] : ['Elbphilharmonie', 'elbphilharmonie', 'Möwe'][i];
     default: return null;
   }
 };

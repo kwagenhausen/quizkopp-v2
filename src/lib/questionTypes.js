@@ -2,12 +2,14 @@ import { getBaseQuestionTemplate, getMediaType, getOrderItems, getSlideTemplate,
 import { isFsImage } from './images';
 import { getLayoutInfo, getSlideBullets, getSlideLayout } from '../components/Slides';
 import { makeStage } from '../components/Quest';
+import { isRiddlePlayable } from './puzzles';
 
 // --- EDITOR: TYPEN, VORLAGEN & PRÜFUNG ---
 export const QUESTION_TYPES = [
   { type: 'multiple',   icon: '🔤', label: 'Multiple Choice', desc: '4 Antworten, eine davon ist richtig' , group: 'question' },
   { type: 'text',       icon: '✍️', label: 'Freitext',        desc: 'Spieler tippen ihre Antwort, du bewertest' , group: 'question' },
   { type: 'estimation', icon: '⚖️', label: 'Schätzfrage',     desc: 'Das Team, das am nächsten dran ist, gewinnt' , group: 'question' },
+  { type: 'swarm',      icon: '🐟', label: 'Schwarmfrage',    desc: 'Keine richtige Antwort – Punkte gibt es für die Mehrheit' , group: 'question' },
   { type: 'buzzer',     icon: '🔔', label: 'Buzzer',          desc: 'Wer zuerst drückt, darf antworten' , group: 'question' },
   { type: 'step',       icon: '🪜', label: 'Stufen-Rätsel',   desc: 'Hinweise nacheinander – früh raten bringt mehr Punkte' , group: 'question' },
   { type: 'geo',        icon: '🗺️', label: 'Geo-Quiz',        desc: 'Pin auf der Karte setzen, Entfernung zählt' , group: 'question' },
@@ -60,6 +62,10 @@ export const applyTypeDefaults = (q, type) => {
   }
   if (type === 'slide' && !n.slideLayout) n.slideLayout = n.imgUrl ? 'image' : 'title';
   if (type === 'multiple' && !(n.options && n.options.length === 4)) n.options = ['', '', '', ''];
+  if (type === 'swarm') {
+    n.swarmMode = n.swarmMode || 'text'; n.swarmScoring = n.swarmScoring || 'ranked'; n.swarmTopPoints = n.swarmTopPoints || 3;
+    if (!(n.options && n.options.length >= 2)) n.options = ['', '', '', ''];
+  }
   if (type === 'glasen') { n.glasenTarget = n.glasenTarget || 10; n.glasenVisible = n.glasenVisible ?? 3; if (!n.q) n.q = 'Glasen'; }
   if (type === 'quest') {
     n.questMinutes = n.questMinutes || 10; n.questHintMode = n.questHintMode || 'time'; n.questHintSeconds = n.questHintSeconds || 30; n.questHintPoints = n.questHintPoints || 1;
@@ -90,7 +96,8 @@ export const getItemTitle = (q) => {
 
 export const getWarnings = (q) => {
   const w = [];
-  const needsText = ['multiple', 'text', 'estimation', 'step', 'geo', 'order', 'zoom'].includes(q.type);
+  const needsText = ['multiple', 'text', 'estimation', 'step', 'geo', 'order', 'zoom', 'swarm'].includes(q.type);
+  if (q.type === 'swarm' && q.swarmMode === 'choice' && (q.options || []).filter(o => (o || '').trim()).length < 2) w.push('Mindestens 2 Auswahlmöglichkeiten eintragen');
   if (needsText && !(q.q || '').trim()) w.push(q.type === 'step' ? 'Kategorie / Hauptfrage fehlt' : 'Fragetext fehlt');
   if (q.type === 'multiple') {
     const filled = (q.options || []).filter(o => (o || '').trim());
@@ -110,8 +117,8 @@ export const getWarnings = (q) => {
   if (q.type === 'zoom' && !q.imgUrl) w.push('Bild fehlt');
   if (q.type === 'quest') {
     const riddles = (q.questStages || []).flatMap(st => st.riddles || []);
-    if (!riddles.some(r => (r.answers || '').trim())) w.push('Noch kein Rätsel mit Lösung');
-    else if (riddles.some(r => (r.text || '').trim() && !(r.answers || '').trim())) w.push('Mindestens ein Rätsel hat noch keine Lösung (wird übersprungen)');
+    if (!riddles.some(isRiddlePlayable)) w.push('Noch kein spielbares Rätsel');
+    else if (riddles.some(r => ((r.text || '').trim() || r.kind) && !isRiddlePlayable(r))) w.push('Mindestens ein Rätsel ist unvollständig (Lösung, Puzzle-Bild oder Gitter fehlt) – es wird übersprungen');
   }
   if (getMediaType(q.imgUrl) === 'image' && q.imgUrl && !isFsImage(q.imgUrl) && !/^(https?:|\/|data:)/i.test(q.imgUrl)) w.push('Der Medien-Link sieht ungültig aus');
   return w;

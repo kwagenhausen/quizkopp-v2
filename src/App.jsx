@@ -5,6 +5,7 @@ import { LogOut, Maximize, Mic, Trophy, Volume2, VolumeX } from 'lucide-react';
 import { auth, db } from './firebase';
 import { TEAM_STYLES, cleanupOldData, deleteRoomWithPlayers, generateRoomCode, getOrderPoints, getSortedTeams, getTeamId, getTeamStyleIndex, isInfoItem, toggleFullscreen } from './lib/helpers';
 import { Sound } from './lib/sound';
+import { applySwarmDelta, computeSwarmResult } from './lib/swarm';
 import { AdminLogin, AdminPanel, Library, LoginView } from './views/AdminViews';
 import { HostSetup } from './views/Editor';
 import { HostDashboard } from './views/HostDashboard';
@@ -301,6 +302,13 @@ export default function App() {
       } else {
          for (const p of players) batch.update(doc(db, 'players', p.id), { wasCorrect: false });
       }
+    } else if (q.type === 'swarm') {
+      const idx = activeRoom.currentQuestionIndex;
+      const merges = activeRoom.swarmMerges?.[idx] || {};
+      const { teamPoints } = computeSwarmResult(q, players, merges, idx);
+      const oldPoints = activeRoom.swarmAwarded?.[idx] || {};
+      batch.update(doc(db, 'rooms', currentRoomCode), { teamScores: applySwarmDelta(activeRoom.teamScores, oldPoints, teamPoints), [`swarmAwarded.${idx}`]: teamPoints });
+      for (const p of players) batch.update(doc(db, 'players', p.id), { wasCorrect: (teamPoints[getTeamId(p)] || 0) > 0 });
     } else if (q.type === 'geo') {
       for (const p of players) batch.update(doc(db, 'players', p.id), { wasCorrect: false });
     } else if (q.type === 'order') {

@@ -4,6 +4,8 @@ import { db } from '../firebase';
 import { QuizImage, TeamAvatar } from './ui';
 import { getTeamId, getTeamStyle, isAnswerCorrect, vibrate } from '../lib/helpers';
 import { Sound } from '../lib/sound';
+import { getRiddleKind, isRiddlePlayable } from '../lib/puzzles';
+import { GridPuzzle, SlidePuzzle } from './Puzzles';
 
 // --- FLASCHENPOST: Escape-Quest in Stages ---
 // Pro Stage mehrere Rätsel in freier Reihenfolge; erst wenn alle gelöst sind, öffnet sich die nächste Stage.
@@ -32,7 +34,7 @@ export const makeStage = (n = 1) => ({ name: `Stage ${n}`, riddles: [makeRiddle(
 export const getQuestStages = (q) => (q?.questStages || []).map((st, si) => ({
   name: (st.name || '').trim() || `Stage ${si + 1}`,
   riddles: (st.riddles || [])
-    .filter(r => (r.answers || '').trim())
+    .filter(isRiddlePlayable)
     .map((r, ri) => ({ ...r, id: r.id || `${si}-${ri}`, title: (r.title || '').trim() || `Rätsel ${ri + 1}`, points: Number(r.points) > 0 ? Number(r.points) : 0 })),
 })).filter(st => st.riddles.length > 0);
 
@@ -268,9 +270,11 @@ export function QuestPlayerView({ room, q, player, players }) {
   const [feedback, setFeedback] = useState(null); // 'wrong' | 'right'
   const [celebrate, setCelebrate] = useState(null);
   const [showLog, setShowLog] = useState(false);
+  const [puzzles, setPuzzles] = useState({});      // Fortschritt der Puzzles pro Rätsel (nur auf diesem Gerät)
+  const [puzzleDone, setPuzzleDone] = useState({}); // Puzzle gelöst, jetzt fehlt ggf. noch das Lösungswort
   const prevStage = useRef(st.stageIdx);
 
-  useEffect(() => { setOpenId(null); setInput(''); setFeedback(null); setShowLog(false); }, [room.questId]);
+  useEffect(() => { setOpenId(null); setInput(''); setFeedback(null); setShowLog(false); setPuzzles({}); setPuzzleDone({}); }, [room.questId]);
   useEffect(() => {
     if (phase === 'running' && st.stageIdx > prevStage.current) {
       setCelebrate(st.done ? 'done' : st.stages[st.stageIdx]?.name || 'next');
@@ -289,6 +293,15 @@ export function QuestPlayerView({ room, q, player, players }) {
   const stage = st.stages[st.stageIdx];
   const riddle = stage?.riddles.find(r => r.id === openId) || null;
 
+  const markSolved = (r) => {
+    setFeedback('right'); vibrate(60);
+    save({ solved: { ...(mine.solved || {}), [r.id]: Date.now() } });
+    setTimeout(() => { setOpenId(null); setInput(''); setFeedback(null); }, 1200);
+  };
+  const onPuzzleSolved = (r) => {
+    if ((r.answers || '').trim()) setPuzzleDone(d => ({ ...d, [r.id]: true })); // jetzt noch das Lösungswort
+    else markSolved(r);
+  };
   const guessLeft = (r) => (r && r.slowGuess ? Math.max(0, (st.guessLock[r.id] || 0) - now) : 0);
   const check = () => {
     if (!riddle || timeUp || penaltyLeft > 0 || guessLeft(riddle) > 0) return;
@@ -396,10 +409,15 @@ export function QuestPlayerView({ room, q, player, players }) {
                 <details key={r.id} className="bg-white rounded-xl border border-[#E6D6B8] p-3">
                   <summary className="flex justify-between gap-3 cursor-pointer list-none">
                     <span className="font-bold truncate">✓ {r.title}</span>
-                    <span className="font-black text-emerald-700 text-right">{String(r.answers).split('|')[0].trim()}</span>
+                    <span className="font-black text-emerald-700 text-right">{(r.answers || '').trim() ? String(r.answers).split('|')[0].trim() : getRiddleKind(r) === 'slide' ? '🧩 gelöst' : '🔢 gelöst'}</span>
                   </summary>
                   {r.imgUrl && <QuizImage src={r.imgUrl} className="w-full max-h-48 object-contain rounded-lg bg-white mt-3" placeholderClassName="w-full h-32 rounded-lg bg-slate-100 animate-pulse mt-3" />}
                   {r.text && <p className="text-sm whitespace-pre-line mt-3 text-slate-600">{r.text}</p>}
+                  {getRiddleKind(r) === 'grid' && r.grid && (
+                    <div className="inline-grid gap-1 mt-3" style={{ gridTemplateColumns: `repeat(${r.grid.n}, 2.25rem)` }}>
+                      {r.grid.cells.map((v, i) => <div key={i} className={`h-9 rounded-md flex items-center justify-center font-black ${r.grid.given[i] ? 'bg-[#F4E9D4]' : 'bg-emerald-50 text-emerald-700'}`}>{v}</div>)}
+                    </div>
+                  )}
                 </details>
               ))}
             </div>
@@ -455,13 +473,24 @@ export function QuestPlayerView({ room, q, player, players }) {
             {st.solvedCount > 0 && <button onClick={() => setShowLog(true)} className="text-sm font-bold text-[#14284B] bg-[#F4E9D4] px-3 py-1 rounded-full">📜 Logbuch</button>}
           </div>
           <h3 className="text-2xl" style={{ fontFamily: "'DM Serif Display', serif" }}>{riddle.title}</h3>
-          {riddle.imgUrl && <QuizImage src={riddle.imgUrl} className="w-full max-h-64 object-contain rounded-xl bg-white" placeholderClassName="w-full h-40 rounded-xl bg-slate-100 animate-pulse" />}
+          {riddle.imgUrl && (getRiddleKind(riddle) !== 'slide' || puzzleDone[riddle.id]) && <QuizImage src={riddle.imgUrl} className="w-full max-h-64 object-contain rounded-xl bg-white" placeholderClassName="w-full h-40 rounded-xl bg-slate-100 animate-pulse" />}
           {riddle.text && <p className="text-lg leading-relaxed whitespace-pre-line">{riddle.text}</p>}
           {st.hints[riddle.id] && riddle.hint && <div className="bg-amber-50 border border-amber-200 rounded-xl p-3 text-sm"><b>💡 Hinweis:</b> {riddle.hint}</div>}
           {st.solved[riddle.id] ? (
             <div className="bg-emerald-50 border border-emerald-300 rounded-xl p-4 text-center font-bold text-emerald-700">✓ Schon gelöst</div>
+          ) : getRiddleKind(riddle) !== 'text' && !puzzleDone[riddle.id] ? (
+            <>
+              {getRiddleKind(riddle) === 'slide'
+                ? <SlidePuzzle riddle={riddle} state={puzzles[riddle.id]} setState={v => setPuzzles(p => ({ ...p, [riddle.id]: v }))} onSolved={() => onPuzzleSolved(riddle)} disabled={penaltyLeft > 0} />
+                : <GridPuzzle riddle={riddle} state={puzzles[riddle.id]} setState={v => setPuzzles(p => ({ ...p, [riddle.id]: v }))} onSolved={() => onPuzzleSolved(riddle)} disabled={penaltyLeft > 0} />}
+              {feedback === 'right' && <p className="text-emerald-600 font-bold text-center">✓ Gelöst!</p>}
+              {hintMode(q) !== 'none' && riddle.hint && !st.hints[riddle.id] && (
+                <button onClick={buyHint} className="w-full text-sm font-bold text-slate-500 py-2">💡 Hinweis holen ({hintMode(q) === 'points' ? `−${hintPoints(q)} Pkt` : `${hintSeconds(q)} s Sperre`})</button>
+              )}
+            </>
           ) : (
             <>
+              {puzzleDone[riddle.id] && <div className="bg-emerald-50 border border-emerald-300 rounded-xl p-3 text-center font-bold text-emerald-700">🧩 Puzzle gelöst! Jetzt noch das Lösungswort:</div>}
               <input value={input} onChange={e => { setInput(e.target.value); setFeedback(null); }} onKeyDown={e => { if (e.key === 'Enter') check(); }}
                 disabled={penaltyLeft > 0 || guessLeft(riddle) > 0} placeholder={penaltyLeft > 0 ? `Gesperrt – noch ${Math.ceil(penaltyLeft / 1000)} s` : guessLeft(riddle) > 0 ? `⏳ Nicht raten! Noch ${Math.ceil(guessLeft(riddle) / 1000)} s …` : 'Eure Lösung …'}
                 className={`w-full p-4 rounded-xl border-2 text-lg outline-none ${feedback === 'wrong' ? 'border-[#D93A2B] bg-red-50' : feedback === 'right' ? 'border-emerald-500 bg-emerald-50' : 'border-[#E6D6B8] bg-white focus:border-[#D4A12A]'}`} />

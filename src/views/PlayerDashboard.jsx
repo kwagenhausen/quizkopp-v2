@@ -2,11 +2,12 @@ import React, { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, CheckCircle, Clock, Pause, Play, Trophy } from 'lucide-react';
 import { GeoMap, MapErrorBoundary } from '../components/GeoMap';
 import { Confetti, LifeRingTimer, QuizImage, TeamAvatar, ZoomImage, useZoomProgress } from '../components/ui';
-import { calculateDistance, countOrderCorrect, getMediaType, getOrderItems, getOrderShuffle, getPlayerStyle, getPodiumSize, getQuestionNumber, getRoundNumber, getSortedTeams, isInfoItem, isManualGraded, isRankRevealed, isSlideLike, vibrate } from '../lib/helpers';
+import { calculateDistance, countOrderCorrect, getMediaType, getOrderItems, getOrderShuffle, getPlayerStyle, getPodiumSize, getQuestionNumber, getRoundNumber, getSortedTeams, getTeamId, isInfoItem, isManualGraded, isRankRevealed, isSlideLike, vibrate } from '../lib/helpers';
 import { FitStage, SlideCanvas, getSlideLayout } from '../components/Slides';
 import { RegattaPlayerView } from '../components/Regatta';
 import { QuestPlayerView } from '../components/Quest';
 import { GlasenPlayerView } from '../components/Glasen';
+import { computeSwarmResult } from '../lib/swarm';
 
 export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUseJoker }) {
   const q = room.questions[room.currentQuestionIndex];
@@ -200,8 +201,15 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
   }
 
   let successText = 'Punkt für euch!';
+  const swarmInfo = q.type === 'swarm' && room.status === 'revealed' ? (() => {
+      const res = computeSwarmResult(q, players, room.swarmMerges?.[room.currentQuestionIndex] || {}, room.currentQuestionIndex);
+      const g = res.groups.find(gr => gr.teams.some(t => t.tId === getTeamId(player)));
+      return { group: g, points: res.teamPoints[getTeamId(player)] || 0 };
+  })() : null;
   if (player.wasCorrect) {
-      if (q.type === 'estimation' && player.isBullseye) {
+      if (q.type === 'swarm' && swarmInfo) {
+          successText = `🐟 Mit dem Schwarm geschwommen! ${swarmInfo.points} Punkt${swarmInfo.points === 1 ? '' : 'e'} für euch!`;
+      } else if (q.type === 'estimation' && player.isBullseye) {
           successText = isJokerActiveNow ? '🎯🌟 VOLLTREFFER! 4 Punkte für euch!' : '🎯 VOLLTREFFER! 2 Punkte für euch!';
       } else if ((isManualGraded(q) || q.type === 'order') && player.currentAwardedPoints !== undefined) {
           successText = isJokerActiveNow ? `🌟 ${player.currentAwardedPoints} Punkte für euch!` : `${player.currentAwardedPoints} Punkt${player.currentAwardedPoints !== 1 ? 'e' : ''} für euch!`;
@@ -248,7 +256,10 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
         {room.status === 'revealed' && typeof player.wasCorrect === 'boolean' && (
             <div className="mt-8 space-y-4">
                 <div className={`py-10 rounded-3xl border-2 text-center ${player.wasCorrect?'bg-emerald-50 border-emerald-500 text-emerald-500':'bg-red-50 border-red-500 text-red-500'}`}>
-                    <h3 className="text-2xl font-bold">{player.wasCorrect ? successText : 'Leider kein Punkt.'}</h3>
+                    <h3 className="text-2xl font-bold">{player.wasCorrect ? successText : q.type === 'swarm' ? '🐟 Diesmal gegen den Strom – kein Punkt.' : 'Leider kein Punkt.'}</h3>
+                 {swarmInfo && swarmInfo.group && (
+                     <p className="mt-3 text-[#14284B] font-semibold">Euer Schwarm: <b>„{swarmInfo.group.label}“</b> · {swarmInfo.group.teams.length} {swarmInfo.group.teams.length === 1 ? 'Team' : 'Teams'}</p>
+                 )}
                     {q.correctValue && (
                         <div className="mt-6">
                             <span className="text-xs uppercase font-bold tracking-widest opacity-70 block mb-2 text-slate-500">Richtige Lösung:</span>
@@ -313,7 +324,7 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
       
       {room.status === 'active' && !hasAnswered && !timeIsUp && (
         <div className="space-y-3 pt-2">
-          {q.type === 'multiple' && q.options.map((o,i)=><button key={i} onClick={()=>onAnswer(i)} className="w-full bg-[#FFFBF3] p-5 rounded-2xl text-left border border-[#E6D6B8] shadow-sm font-medium active:bg-[#F8EFDF] active:scale-[0.98] transition-all">{o}</button>)}
+          {q.type === 'multiple' && q.options.map((o,i)=><button key={i} onClick={()=>onAnswer(i)} className="w-full flex items-center gap-4 bg-[#FFFBF3] p-4 rounded-2xl text-left border border-[#E6D6B8] shadow-sm font-medium active:bg-[#F8EFDF] active:scale-[0.98] transition-all"><span className="w-10 h-10 rounded-xl bg-[#14284B] text-[#D4A12A] font-black flex items-center justify-center flex-shrink-0">{'ABCD'[i]}</span><span className="flex-1">{o}</span></button>)}
           
           {q.type === 'order' && (() => {
               const items = getOrderItems(q);
@@ -335,7 +346,10 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
               );
           })()}
 
-          {(q.type === 'text' || q.type === 'estimation' || q.type === 'step' || q.type === 'zoom') && (
+          {q.type === 'swarm' && q.swarmMode === 'choice' && (q.options || []).map((o, i) => (o || '').trim() && <button key={i} onClick={() => onAnswer(i)} className="w-full flex items-center gap-4 bg-[#FFFBF3] p-4 rounded-2xl text-left border border-[#E6D6B8] shadow-sm font-medium active:bg-[#F8EFDF] active:scale-[0.98] transition-all"><span className="w-10 h-10 rounded-xl bg-[#14284B] text-[#D4A12A] font-black flex items-center justify-center flex-shrink-0">{'ABCDEF'[i]}</span><span className="flex-1">{o}</span></button>)}
+          {q.type === 'swarm' && <p className="text-xs text-slate-400 text-center">🐟 Tippt, was die meisten anderen Teams sagen werden!</p>}
+
+          {(q.type === 'text' || q.type === 'estimation' || q.type === 'step' || q.type === 'zoom' || (q.type === 'swarm' && q.swarmMode !== 'choice')) && (
               <div className="space-y-4">
                   <input type={q.type==='estimation'?'number':'text'} className="w-full bg-slate-50 p-5 rounded-2xl border border-[#E6D6B8] outline-none focus:border-[#D4A12A]" value={v} onChange={e=>setV(e.target.value)} placeholder="Antwort..."/>
                   <button onClick={()=>onAnswer(v)} disabled={!v} className="w-full bg-[#D4A12A] text-white py-4 rounded-2xl font-bold shadow-md disabled:opacity-50">

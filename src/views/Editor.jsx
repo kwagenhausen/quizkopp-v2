@@ -10,6 +10,9 @@ import { DEFAULT_GEO, QUESTION_TYPES, applyTypeDefaults, createItem, getItemTitl
 import { EditorPreview } from './EditorPreview';
 import { SLIDE_LAYOUTS, SLIDE_THEMES, getSlideLayout } from '../components/Slides';
 import { QUEST_BONUS_MODES, getQuestBonusMode, makeRiddle, makeStage } from '../components/Quest';
+import { SWARM_SCORING } from '../lib/swarm';
+import { RIDDLE_TYPES, getRiddleKind, isRiddlePlayable, makeGrid } from '../lib/puzzles';
+import { GridEditor } from '../components/Puzzles';
 import { QuestImportModal, QuestPromptModal, QuestReviseModal } from '../components/QuestAI';
 
 export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
@@ -511,14 +514,33 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
                     </div>
                     <div className="p-3 space-y-3">
                       {(st.riddles || []).map((r, ri) => (
-                        <RiddleCard key={r.id || ri} initialOpen={!r.answers && !r.text} number={ri + 1} title={r.title || `Rätsel ${ri + 1}`} warn={!(r.answers || '').trim()} points={r.points ?? 2}>
+                        <RiddleCard key={r.id || ri} initialOpen={!r.answers && !r.text} number={ri + 1} title={`${getRiddleKind(r) === 'slide' ? '🧩 ' : getRiddleKind(r) === 'grid' ? '🔢 ' : ''}${r.title || `Rätsel ${ri + 1}`}`} warn={!isRiddlePlayable(r)} points={r.points ?? 2}>
+                            <div className="flex flex-wrap gap-1.5">
+                              {RIDDLE_TYPES.map(t => (
+                                <button key={t.value} onClick={() => setStages(s => { const x = s[si].riddles[ri]; x.kind = t.value; if (t.value === 'grid' && !x.grid) x.grid = makeGrid(3); if (t.value === 'slide' && !x.slideSize) x.slideSize = 3; return s; })}
+                                  className={`px-3 py-1.5 rounded-lg text-xs font-bold border ${getRiddleKind(r) === t.value ? 'bg-[#14284B] text-[#F4E9D4] border-[#14284B]' : 'bg-white text-slate-500 border-[#E6D6B8]'}`}>{t.icon} {t.label}</button>
+                              ))}
+                            </div>
                             <input className="w-full bg-white p-2.5 rounded-lg border border-[#E6D6B8] outline-none focus:border-[#D4A12A]" placeholder="Titel (z.B. Das Logbuch)" value={r.title || ''} onChange={e => setStages(s => { s[si].riddles[ri].title = e.target.value; return s; })} />
-                            <textarea className="w-full bg-white p-2.5 rounded-lg border border-[#E6D6B8] outline-none focus:border-[#D4A12A] resize-none h-24" placeholder="Rätseltext – was sollen die Teams herausfinden?" value={r.text || ''} onChange={e => setStages(s => { s[si].riddles[ri].text = e.target.value; return s; })} />
+                            <textarea className="w-full bg-white p-2.5 rounded-lg border border-[#E6D6B8] outline-none focus:border-[#D4A12A] resize-none h-24" placeholder={getRiddleKind(r) === 'slide' ? 'Text über dem Puzzle (optional), z.B. „Setzt die Seekarte wieder zusammen!“' : getRiddleKind(r) === 'grid' ? 'Text über dem Zahlengitter (optional), z.B. „Der Kapitän hat die Ladeliste verschmiert …“' : 'Rätseltext – was sollen die Teams herausfinden?'} value={r.text || ''} onChange={e => setStages(s => { s[si].riddles[ri].text = e.target.value; return s; })} />
                             {r.imgIdea && <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-lg p-2.5 text-sm text-[#14284B]"><span>🖼️</span><span className="flex-1"><b>Bildidee:</b> {r.imgIdea}</span>{r.imgUrl && <button onClick={() => setStages(s => { delete s[si].riddles[ri].imgIdea; return s; })} className="text-xs font-bold text-slate-400 hover:text-slate-600" title="Erledigt – Notiz entfernen">✓</button>}</div>}
-                            <ImageInput value={r.imgUrl} onChange={v => setStages(s => { s[si].riddles[ri].imgUrl = v; return s; })} />
+                            {getRiddleKind(r) === 'slide' && (
+                              <div className="bg-amber-50/60 border border-amber-200 rounded-xl p-3 space-y-2">
+                                <div className="text-xs font-bold text-[#14284B]">🧩 Bild fürs Puzzle (wird quadratisch zugeschnitten)</div>
+                                <select className="bg-white p-2 rounded-lg border border-[#E6D6B8] text-sm font-semibold" value={r.slideSize === 4 ? 4 : 3} onChange={e => setStages(s => { s[si].riddles[ri].slideSize = Number(e.target.value); return s; })}>
+                                  <option value={3}>3 × 3 Teile (ca. 1–2 Minuten)</option><option value={4}>4 × 4 Teile (deutlich kniffliger)</option>
+                                </select>
+                              </div>
+                            )}
+                            {getRiddleKind(r) === 'grid' ? (
+                              <GridEditor grid={r.grid} onChange={g => setStages(s => { s[si].riddles[ri].grid = g; return s; })} />
+                            ) : (
+                              <ImageInput value={r.imgUrl} onChange={v => setStages(s => { s[si].riddles[ri].imgUrl = v; return s; })} />
+                            )}
                             <div className="grid sm:grid-cols-[1fr_6rem] gap-3">
                               <div>
-                                <input className="w-full bg-white p-2.5 rounded-lg border-2 border-emerald-200 outline-none focus:border-emerald-500 font-bold" placeholder="Lösung (mehrere mit | trennen, z.B. Michel | St. Michaelis)" value={r.answers || ''} onChange={e => setStages(s => { s[si].riddles[ri].answers = e.target.value; return s; })} />
+                                {getRiddleKind(r) !== 'text' && <div className="text-xs font-bold text-slate-500 mb-1">{getRiddleKind(r) === 'slide' ? 'Lösungswort nach dem Puzzle (optional – z.B. ein Wort, das auf dem Bild steht)' : 'Frage nach dem Gitter (optional – z.B. „Welche Zahl steht in der Mitte?“ im Text)'}</div>}
+                                <input className="w-full bg-white p-2.5 rounded-lg border-2 border-emerald-200 outline-none focus:border-emerald-500 font-bold" placeholder={getRiddleKind(r) === 'text' ? 'Lösung (mehrere mit | trennen, z.B. Michel | St. Michaelis)' : 'Leer lassen = gelöst, sobald das Puzzle fertig ist'} value={r.answers || ''} onChange={e => setStages(s => { s[si].riddles[ri].answers = e.target.value; return s; })} />
                                 <span className="text-[11px] text-slate-400">{r.exact ? 'Exakt: nur Groß/klein, Umlaute, Leer- & Satzzeichen sind egal – keine Tippfehler.' : 'Groß/klein, Umlaute, Artikel & kleine Tippfehler sind egal. Zahlen müssen immer exakt stimmen.'}</span>
                                 <label className="flex items-center gap-2 mt-1 text-xs font-bold text-slate-500 cursor-pointer"><input type="checkbox" checked={!!r.exact} onChange={e => setStages(s => { s[si].riddles[ri].exact = e.target.checked; return s; })} /> 🔒 Exakt prüfen (keine Tippfehler erlauben)</label>
                                 <label className="flex items-center gap-2 mt-1 text-xs font-bold text-slate-500 cursor-pointer" title="Sinnvoll, wenn die möglichen Antworten im Rätsel stehen"><input type="checkbox" checked={!!r.slowGuess} onChange={e => setStages(s => { s[si].riddles[ri].slowGuess = e.target.checked; return s; })} /> 🎯 Raten bremsen (falsche Antwort sperrt dieses Rätsel 10 → 20 → 30 s)</label>
@@ -583,6 +605,51 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
           )}
 
           {/* Multiple Choice */}
+          {q.type === 'swarm' && (
+            <div className="space-y-5">
+              <div className="bg-[#F4E9D4]/60 border border-[#E6D6B8] rounded-2xl p-4 text-sm text-[#14284B]">
+                🐟 <b>So funktioniert's:</b> Es gibt keine richtige Antwort. Die Teams tippen, was die <b>meisten anderen</b> sagen. Gleiche Antworten werden automatisch zu Schwärmen gruppiert (kleine Tippfehler egal) – bei der Auflösung kannst du Schwärme noch zusammenlegen.
+              </div>
+              <div>
+                <FieldLabel>Wie antworten die Teams?</FieldLabel>
+                <div className="grid sm:grid-cols-2 gap-2">
+                  {[['text', '✍️ Freitext', 'z.B. „Nennt etwas, das man im Hafen sieht“'], ['choice', '🔘 Auswahl', 'Du gibst bis zu 6 Möglichkeiten vor']].map(([v, l, h]) => (
+                    <button key={v} onClick={() => updateItem(q._key, { swarmMode: v })} className={`text-left p-3 rounded-xl border-2 ${(q.swarmMode || 'text') === v ? 'border-[#D4A12A] bg-amber-50' : 'border-[#E6D6B8] bg-white'}`}>
+                      <div className="font-bold text-[#14284B]">{l}</div><div className="text-xs text-slate-500">{h}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {q.swarmMode === 'choice' && (
+                <div>
+                  <FieldLabel>Auswahlmöglichkeiten</FieldLabel>
+                  <div className="grid sm:grid-cols-2 gap-2">
+                    {(q.options || []).map((o, oi) => (
+                      <div key={oi} className="flex items-center gap-2 p-2 rounded-xl border border-[#E6D6B8] bg-slate-50">
+                        <span className="w-8 h-8 rounded-lg bg-[#14284B] text-[#D4A12A] font-black flex items-center justify-center flex-shrink-0">{'ABCDEF'[oi]}</span>
+                        <input className="bg-transparent w-full text-[#14284B] outline-none font-medium" placeholder={`Möglichkeit ${'ABCDEF'[oi]}`} value={o} onChange={e => updateItem(q._key, { options: q.options.map((x, xi) => xi === oi ? e.target.value : x) })} />
+                        {q.options.length > 2 && <button onClick={() => updateItem(q._key, { options: q.options.filter((_, xi) => xi !== oi) })} className="text-slate-300 hover:text-red-500 px-1" title="Entfernen">✕</button>}
+                      </div>
+                    ))}
+                  </div>
+                  {(q.options || []).length < 6 && <button onClick={() => updateItem(q._key, { options: [...(q.options || []), ''] })} className="mt-2 text-sm font-bold text-[#14284B]">＋ Möglichkeit hinzufügen</button>}
+                </div>
+              )}
+              <div>
+                <FieldLabel>Punkte</FieldLabel>
+                <select className="w-full bg-white p-3 rounded-xl border border-[#E6D6B8] text-[#14284B] font-medium" value={q.swarmScoring || 'ranked'} onChange={e => updateItem(q._key, { swarmScoring: e.target.value })}>
+                  {SWARM_SCORING.map(m => <option key={m.value} value={m.value}>{m.label}</option>)}
+                </select>
+                <p className="text-xs text-slate-500 mt-1">{SWARM_SCORING.find(m => m.value === (q.swarmScoring || 'ranked'))?.hint}</p>
+                {q.swarmScoring === 'top' && (
+                  <label className="flex items-center gap-3 mt-3 text-sm font-semibold text-[#14284B]">Punkte für den größten Schwarm:
+                    <input type="number" min="1" max="20" className="w-20 bg-white p-2 rounded-lg border border-[#E6D6B8]" value={q.swarmTopPoints || 3} onChange={e => updateItem(q._key, { swarmTopPoints: Math.max(1, Math.min(20, parseInt(e.target.value) || 1)) })} />
+                  </label>
+                )}
+              </div>
+            </div>
+          )}
+
           {q.type === 'multiple' && (
             <div>
               <FieldLabel>Antworten – klicke auf den Buchstaben der richtigen</FieldLabel>
@@ -758,6 +825,7 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
                   )}
                   {allowJokers && <Toggle checked={q.isJoker} onChange={v => updateItem(q._key, { isJoker: v })} label="🌟 Joker bei dieser Frage erlauben" hint="Teams können hier ihre Punkte verdoppeln" />}
                   {q.imgUrl && <Toggle checked={q.showImg} onChange={v => updateItem(q._key, { showImg: v })} label="📱 Bild / Medien auch auf den Handys zeigen" />}
+                  {q.type === 'multiple' && <Toggle checked={q.showOptionsOnBeamer !== false} onChange={v => updateItem(q._key, { showOptionsOnBeamer: v })} label="📺 Antwortmöglichkeiten A–D auf dem Beamer zeigen" hint="Bei der Auflösung wird die richtige grün, mit Anzahl der Tipps" />}
                   {supportsShowAnswers && <Toggle checked={q.showAnswers !== false} onChange={v => updateItem(q._key, { showAnswers: v })} label="📺 Antworten der Spieler auf dem Beamer zeigen" />}
                 </div>
               )}
@@ -914,7 +982,15 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
             if (x._key !== questAI.key) return x;
             // eingefügte Bilder über die Rätsel-ID behalten
             const oldById = Object.fromEntries((x.questStages || []).flatMap(st => st.riddles || []).map(r => [r.id, r]));
-            const data = { ...incoming, stages: incoming.stages.map(st => ({ ...st, riddles: st.riddles.map(r => oldById[r.id]?.imgUrl && !r.imgUrl ? { ...r, imgUrl: oldById[r.id].imgUrl } : r) })) };
+            const keep = (r) => {
+              const o = oldById[r.id];
+              if (!o) return r;
+              const out = { ...r };
+              if (o.imgUrl && !r.imgUrl) out.imgUrl = o.imgUrl;
+              if (o.kind && o.kind !== 'text') { out.kind = o.kind; if (o.grid) out.grid = o.grid; if (o.slideSize) out.slideSize = o.slideSize; } // Puzzles behalten ihre Art
+              return out;
+            };
+            const data = { ...incoming, stages: incoming.stages.map(st => ({ ...st, riddles: st.riddles.map(keep) })) };
             if (mode === 'append') return { ...x, questStages: [...(x.questStages || []), ...data.stages] };
             return { ...x, questStages: data.stages, q: data.title || x.q, note: data.intro || x.note, questMinutes: data.minutes || x.questMinutes };
           }));
