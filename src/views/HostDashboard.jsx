@@ -16,6 +16,7 @@ import { applySwarmDelta, computeSwarmResult, resolveSwarmKey } from '../lib/swa
 import { RegattaHostView } from '../components/Regatta';
 import { QuestHostView } from '../components/Quest';
 import { GlasenHostView } from '../components/Glasen';
+import { ARCADE_TYPES, ArcadeHostView } from '../components/Arcade';
 
 export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn = true, moderatorMode = false, onCorrect, onBuzzerCorrect, onBuzzerWrongContinue, db, isBeamer = false }) {
   const q = room.questions[room.currentQuestionIndex];
@@ -107,7 +108,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
       const tag = (e.target?.tagName || '').toLowerCase();
       if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target?.isContentEditable) return;
       if (isGameItem(q)) { // Mini-Spiele: Start nur per Knopf; nach der Auswertung geht's mit Klicker/Taste weiter
-        const done = (q.type === 'regatta' ? room.regattaHistory : q.type === 'quest' ? room.questHistory : room.glasenHistory)?.[room.currentQuestionIndex];
+        const done = (q.type === 'regatta' ? room.regattaHistory : q.type === 'quest' ? room.questHistory : q.type === 'glasen' ? room.glasenHistory : room.arcadeHistory)?.[room.currentQuestionIndex];
         if (['ArrowLeft', 'PageUp'].includes(e.key)) { e.preventDefault(); goPrev(); }
         else if (['ArrowRight', 'PageDown', ' ', 'Enter'].includes(e.key) && done) { e.preventDefault(); goNext(); }
         return;
@@ -421,8 +422,8 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
     </div>
   );
 
-  if (q.type === 'quest' || q.type === 'glasen') {
-    const View = q.type === 'quest' ? QuestHostView : GlasenHostView;
+  if (q.type === 'quest' || q.type === 'glasen' || ARCADE_TYPES.includes(q.type)) {
+    const View = q.type === 'quest' ? QuestHostView : q.type === 'glasen' ? GlasenHostView : ArcadeHostView;
     return <View room={room} q={q} players={players} isBeamer={isBeamer} soundOn={soundOn} onNext={goNext} isLastQuestion={isLastQuestion}
       footer={presenter ? <div className="max-w-sm"><RegiePanel q={q} nextQ={nextQ} room={room} /></div> : (!isBeamer ? renderSimulatorAndButton() : null)} />;
   }

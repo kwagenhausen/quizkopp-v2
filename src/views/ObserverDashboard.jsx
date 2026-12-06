@@ -37,11 +37,11 @@ export function ObserverDashboard({ room, players }) {
     );
   }
 
-  if (q.type === 'regatta' || q.type === 'quest' || q.type === 'glasen') {
+  if (q.type === 'regatta' || q.type === 'quest' || q.type === 'glasen' || ['flags', 'hering', 'seagull'].includes(q.type)) {
     return (
       <div className="text-center py-14 bg-[#FFFBF3] rounded-3xl border border-[#E6D6B8] shadow-xl max-w-md mx-auto px-6">
-        <div className="text-6xl mb-4">{q.type === 'regatta' ? '🚣' : q.type === 'quest' ? '🍾' : '🔔'}</div>
-        <h2 className="text-3xl mb-2">{q.q || (q.type === 'regatta' ? 'Ruder-Regatta' : q.type === 'quest' ? 'Die Flaschenpost' : 'Glasen')}</h2>
+        <div className="text-6xl mb-4">{{ regatta: '🚣', quest: '🍾', glasen: '🔔', flags: '🚩', hering: '🐟', seagull: '🕊️' }[q.type]}</div>
+        <h2 className="text-3xl mb-2">{q.q || { regatta: 'Ruder-Regatta', quest: 'Die Flaschenpost', glasen: 'Glasen', flags: 'Signalflaggen-Memo', hering: 'Hau den Hering', seagull: 'Möwenflug' }[q.type]}</h2>
         <p className="text-slate-500">Schau nach vorne – hier wird gerade gespielt!</p>
       </div>
     );

@@ -17,6 +17,9 @@ export const QUESTION_TYPES = [
   { type: 'zoom',       icon: '🔍', label: 'Bild-Zoom',       desc: 'Ein Ausschnitt zoomt langsam heraus – wer erkennt es zuerst?' , group: 'question' },
   { type: 'regatta',    icon: '🚣', label: 'Ruder-Regatta',   desc: 'Kurzes Action-Spiel: die Handys sind die Ruder' , group: 'game' },
   { type: 'glasen',     icon: '⏱️', label: 'Glasen',          desc: 'Kurzes Spiel: blind bei genau 10 Sekunden stoppen' , group: 'game' },
+  { type: 'flags',      icon: '🚩', label: 'Signalflaggen-Memo', desc: 'Flaggenfolge merken und nachtippen – jede Runde eine mehr' , group: 'game' },
+  { type: 'hering',     icon: '🐟', label: 'Hau den Hering', desc: 'Heringe antippen, bevor sie abtauchen – Krabben kosten Punkte' , group: 'game' },
+  { type: 'seagull',    icon: '🕊️', label: 'Möwenflug',      desc: 'Die Möwe durch die Lücken zwischen den Dalben lenken' , group: 'game' },
   { type: 'quest',      icon: '🍾', label: 'Flaschenpost',    desc: 'Escape-Quest: Rätsel in Stages, eigene Runde' , group: 'game' },
   { type: 'round',      icon: '🎬', label: 'Neue Runde',      desc: 'Startfolie einer Runde – gliedert deinen Ablauf' , group: 'slide' },
   { type: 'slide',      icon: '🖼️', label: 'Folie',           desc: 'Bild oder Text, z.B. Regeln oder Erklärung' , group: 'slide' },
@@ -73,6 +76,9 @@ export const applyTypeDefaults = (q, type) => {
     if (!n.questStages || !n.questStages.length) n.questStages = [makeStage(1), makeStage(2), makeStage(3)];
     if (!n.q) n.q = 'Die Flaschenpost';
   }
+  if (type === 'flags') { n.flagStart = n.flagStart || 3; n.flagCount = n.flagCount || 8; n.arcadeAttempts = n.arcadeAttempts || 2; if (!n.q) n.q = 'Signalflaggen-Memo'; }
+  if (type === 'hering') { n.heringSeconds = n.heringSeconds || 30; if (!n.q) n.q = 'Hau den Hering'; }
+  if (type === 'seagull') { n.arcadeAttempts = n.arcadeAttempts || 2; if (!n.q) n.q = 'Möwenflug'; }
   if (type === 'regatta') { n.regattaMode = n.regattaMode || 'rhythm'; n.regattaSeconds = n.regattaSeconds || 20; if (!n.q) n.q = 'Ruder-Regatta'; }
   if (type === 'order' && !(n.orderItems && n.orderItems.length >= 3)) n.orderItems = ['', '', '', ''];
   if (type === 'zoom') {
@@ -90,6 +96,9 @@ export const getItemTitle = (q) => {
   if (q.type === 'round') return 'Neue Runde';
   if (q.type === 'regatta') return 'Ruder-Regatta';
   if (q.type === 'glasen') return 'Glasen';
+  if (q.type === 'flags') return 'Signalflaggen-Memo';
+  if (q.type === 'hering') return 'Hau den Hering';
+  if (q.type === 'seagull') return 'Möwenflug';
   if (q.type === 'quest') return 'Die Flaschenpost';
   return 'Neue Frage';
 };

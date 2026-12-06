@@ -448,6 +448,43 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
             );
           })()}
 
+          {['flags', 'hering', 'seagull'].includes(q.type) && (
+            <div className="space-y-4">
+              <div className="grid sm:grid-cols-2 gap-4">
+                {q.type === 'flags' && (
+                  <>
+                    <div>
+                      <FieldLabel>🚩 Start mit</FieldLabel>
+                      <div className="flex items-center gap-2"><input type="number" min="2" max="6" className="w-24 bg-slate-50 p-2 rounded-lg border border-[#E6D6B8] text-center" value={q.flagStart || 3} onChange={e => updateItem(q._key, { flagStart: Math.min(6, Math.max(2, parseInt(e.target.value) || 3)) })} /><span className="text-sm text-slate-500">Flaggen, dann jede Runde eine mehr</span></div>
+                    </div>
+                    <div>
+                      <FieldLabel>🎌 Verschiedene Flaggen</FieldLabel>
+                      <select className="w-full bg-slate-50 p-2 rounded-lg border border-[#E6D6B8]" value={Number(q.flagCount) === 6 ? 6 : 8} onChange={e => updateItem(q._key, { flagCount: Number(e.target.value) })}>
+                        <option value={6}>6 Flaggen (leichter)</option><option value={8}>8 Flaggen</option>
+                      </select>
+                    </div>
+                  </>
+                )}
+                {q.type === 'hering' && (
+                  <div>
+                    <FieldLabel>⏱️ Spieldauer</FieldLabel>
+                    <div className="flex items-center gap-2"><input type="number" min="15" max="60" className="w-24 bg-slate-50 p-2 rounded-lg border border-[#E6D6B8] text-center" value={q.heringSeconds || 30} onChange={e => updateItem(q._key, { heringSeconds: Math.min(60, Math.max(15, parseInt(e.target.value) || 30)) })} /><span className="text-sm text-slate-500">Sekunden</span></div>
+                  </div>
+                )}
+                {q.type !== 'hering' && (
+                  <div>
+                    <FieldLabel>🔁 Versuche pro Handy</FieldLabel>
+                    <div className="flex items-center gap-2"><input type="number" min="1" max="5" className="w-24 bg-slate-50 p-2 rounded-lg border border-[#E6D6B8] text-center" value={q.arcadeAttempts || 2} onChange={e => updateItem(q._key, { arcadeAttempts: Math.min(5, Math.max(1, parseInt(e.target.value) || 2)) })} /><span className="text-sm text-slate-500">der beste zählt</span></div>
+                  </div>
+                )}
+              </div>
+              <p className="text-sm text-slate-500 bg-slate-50 rounded-xl p-4">
+                {q.type === 'flags' ? '🚩 Jedes Handy zeigt eine Flaggenfolge, die Teams tippen sie nach – jede Runde kommt eine Flagge dazu. Gezählt wird die längste richtig nachgetippte Folge.' : q.type === 'hering' ? '🐟 Heringe tauchen kurz auf und müssen angetippt werden (+1), Krabben kosten 2 Punkte. Es wird mit der Zeit schneller.' : '🕊️ Die Möwe flattert bei jedem Tippen. Jede passierte Lücke zwischen den Dalben zählt – es wird nach und nach enger und schneller.'}
+                {' '}Alle Teams spielen dieselbe Folge, der beste Wert pro Team zählt. Während des Spiels siehst du auf dem Beamer eine Live-Bestenliste; die drei besten Teams bekommen 3 · 2 · 1 Punkte.
+              </p>
+            </div>
+          )}
+
           {q.type === 'glasen' && (
             <div className="space-y-4">
               <div className="grid sm:grid-cols-2 gap-4">

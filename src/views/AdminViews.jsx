@@ -236,7 +236,7 @@ export function Library({ onSelect, onEdit, onBack, db }) {
 
   const statsOf = (x) => {
     const qs = x.questions || [];
-    const games = qs.filter(q => ['regatta', 'quest', 'glasen'].includes(q.type)).length;
+    const games = qs.filter(q => ['regatta', 'quest', 'glasen', 'flags', 'hering', 'seagull'].includes(q.type)).length;
     const slides = qs.filter(q => ['slide', 'round'].includes(q.type)).length;
     return [`${getQuestionTotal(qs)} Fragen`, slides ? `${slides} Folien` : null, games ? `${games} Games` : null].filter(Boolean).join(' · ');
   };

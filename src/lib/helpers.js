@@ -13,7 +13,7 @@ export const calculateDistance = (lat1, lon1, lat2, lon2) => {
 };
 
 // --- HELFER: FOLIEN & NUMMERIERUNG ---
-export const GAME_TYPES = ['regatta', 'quest', 'glasen']; // Mini-Spiele mit eigenem Ablauf
+export const GAME_TYPES = ['regatta', 'quest', 'glasen', 'flags', 'hering', 'seagull']; // Mini-Spiele mit eigenem Ablauf
 export const isGameItem = (q) => GAME_TYPES.includes(q?.type);
 export const isInfoItem = (q) => q?.type === 'break' || q?.type === 'slide' || q?.type === 'round' || isGameItem(q); // keine normalen Antworten
 

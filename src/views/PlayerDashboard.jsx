@@ -7,6 +7,7 @@ import { FitStage, SlideCanvas, getSlideLayout } from '../components/Slides';
 import { RegattaPlayerView } from '../components/Regatta';
 import { QuestPlayerView } from '../components/Quest';
 import { GlasenPlayerView } from '../components/Glasen';
+import { ARCADE_TYPES, ArcadePlayerView } from '../components/Arcade';
 import { computeSwarmResult } from '../lib/swarm';
 
 export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUseJoker }) {
@@ -103,6 +104,7 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
   if (q.type === 'regatta') return <RegattaPlayerView room={room} q={q} player={player} players={players} />;
   if (q.type === 'quest') return <QuestPlayerView room={room} q={q} player={player} players={players} />;
   if (q.type === 'glasen') return <GlasenPlayerView room={room} q={q} player={player} players={players} />;
+  if (ARCADE_TYPES.includes(q.type)) return <ArcadePlayerView room={room} q={q} player={player} players={players} />;
 
   if (isSlideLike(q)) {
     const lay = getSlideLayout(q);
