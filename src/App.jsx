@@ -6,6 +6,7 @@ import { auth, db } from './firebase';
 import { TEAM_STYLES, cleanupOldData, deleteRoomWithPlayers, generateRoomCode, getOrderPoints, getSortedTeams, getTeamId, getTeamStyleIndex, isInfoItem, toggleFullscreen } from './lib/helpers';
 import { Sound } from './lib/sound';
 import { applySwarmDelta, computeSwarmResult } from './lib/swarm';
+import { JoinCodeBadge, ScoreAdjustModal } from './components/ScoreAdjust';
 import { AdminLogin, AdminPanel, Library, LoginView } from './views/AdminViews';
 import { HostSetup } from './views/Editor';
 import { HostDashboard } from './views/HostDashboard';
@@ -24,6 +25,7 @@ export default function App() {
   const [adminAuth, setAdminAuth] = useState(false);
   
   const [editingQuiz, setEditingQuiz] = useState(null); 
+  const [showScoreAdjust, setShowScoreAdjust] = useState(false);
   const [moderatorMode, setModeratorMode] = useState(() => { try { return localStorage.getItem('quizkopp-moderator') === 'on'; } catch (e) { return false; } });
   const toggleModerator = () => {
     const next = !moderatorMode;
@@ -349,6 +351,7 @@ export default function App() {
               </span>
           </div>
           <div className="flex items-center gap-4">
+          {role === 'host' && activeRoom && activeRoom.status !== 'lobby' && <button onClick={() => setShowScoreAdjust(true)} className="flex items-center gap-1 text-sm font-bold px-3 py-1 rounded-full text-slate-400 hover:text-[#2B4470] transition-colors" title="Punkte anpassen – Kulanz, Nachzügler, Internet-Aussetzer">✏️ <span className="hidden md:inline">Punkte</span></button>}
           {role === 'host' && <button onClick={toggleModerator} className={`flex items-center gap-1 text-sm font-bold px-3 py-1 rounded-full transition-colors ${moderatorMode ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-[#2B4470]'}`} title="Moderatoren-Ansicht: Lösung, Notizen & Vorschau – der Beamer läuft in einem eigenen Fenster"><Mic size={18}/> <span className="hidden md:inline">{moderatorMode ? 'Moderation an' : 'Moderation'}</span></button>}
           {(role === 'host' || role === 'beamer') && <button onClick={toggleSound} className="text-slate-400 hover:text-[#2B4470] transition-colors" title={soundOn ? 'Sound ausschalten' : 'Sound einschalten'}>{soundOn ? <Volume2 size={20}/> : <VolumeX size={20}/>}</button>}
           {(role === 'host' || role === 'beamer') && <button onClick={toggleFullscreen} className="text-slate-400 hover:text-[#2B4470] transition-colors" title="Vollbild an/aus"><Maximize size={20}/></button>}
@@ -462,6 +465,9 @@ export default function App() {
         }}/>}
 
         {role === 'observer' && activeRoom && <ObserverDashboard room={activeRoom} players={players} />}
+
+        {role === 'host' && activeRoom && showScoreAdjust && <ScoreAdjustModal room={activeRoom} players={players} onClose={() => setShowScoreAdjust(false)} />}
+        {role === 'beamer' && activeRoom && activeRoom.showJoinCode && activeRoom.status !== 'lobby' && activeRoom.status !== 'finished' && <JoinCodeBadge code={activeRoom.id} />}
 
         {(role === 'player' || role === 'beamer' || role === 'observer') && roomMissing && (
           <div className="text-center py-16 bg-[#FFFBF3] rounded-3xl border border-[#E6D6B8] shadow-xl max-w-md mx-auto text-[#14284B]">
