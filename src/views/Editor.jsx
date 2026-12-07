@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { collection, doc, setDoc, updateDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import { ArrowDown, ArrowUp, ChevronLeft, Clock, Copy, Download, FolderOpen, ImageIcon, Play, Plus, Trash2, Upload, X } from 'lucide-react';
 import { GeoMap, MAP_STYLES, MAP_VIEWS, MapErrorBoundary } from '../components/GeoMap';
 import { FieldLabel, ImageInput, Modal, QuizImage, Toggle, TypePicker, ZoomFocusPicker } from '../components/ui';
@@ -11,8 +11,11 @@ import { EditorPreview } from './EditorPreview';
 import { SLIDE_LAYOUTS, SLIDE_THEMES, getSlideLayout } from '../components/Slides';
 import { QUEST_BONUS_MODES, getQuestBonusMode, makeRiddle, makeStage } from '../components/Quest';
 import { SWARM_SCORING } from '../lib/swarm';
+import { GEO_MODES, getGeoMode, getGeoRankPoints, getGeoTiers, getGeoTopPoints } from '../lib/geoScoring';
 import { RIDDLE_TYPES, getRiddleKind, isRiddlePlayable, makeGrid } from '../lib/puzzles';
 import { GridEditor } from '../components/Puzzles';
+import { TimingModal, timingStatus } from '../components/TimingPanel';
+import { estimateItemSeconds, estimateQuiz, fmtDuration, fmtItem, getTiming, lastRun } from '../lib/timing';
 import { QuestImportModal, QuestPromptModal, QuestReviseModal } from '../components/QuestAI';
 
 export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
@@ -23,6 +26,13 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
   const [selectedKey, setSelectedKey] = useState(null);
   const [picker, setPicker] = useState(null);        // { mode: 'add' | 'change' }
   const [showSettings, setShowSettings] = useState(false);
+  const [timing, setTiming] = useState(() => getTiming(initialQuiz?.timing));
+  const [showTiming, setShowTiming] = useState(false);
+  const [learnStats, setLearnStats] = useState(null); // gelernte Zeiten aus echten Quizabenden
+  useEffect(() => { getDoc(doc(db, 'quiz_templates', '_timing_stats')).then(sn => { if (sn.exists()) setLearnStats(sn.data().types || null); }).catch(() => {}); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const timingFull = { ...timing, stats: learnStats };
+  const runs = initialQuiz?.runs || [];
+  const lastItems = lastRun(runs)?.items || {};
   const [showMore, setShowMore] = useState(false);
   const [showPreview, setShowPreview] = useState(() => { try { return localStorage.getItem('quizkopp-preview') !== 'off'; } catch (e) { return true; } });
   const togglePreview = (on) => { setShowPreview(on); try { localStorage.setItem('quizkopp-preview', on ? 'on' : 'off'); } catch (e) {} };
@@ -57,9 +67,9 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
 
   // --- Automatisch speichern ---
   const saveNow = async (data) => {
-    const payload = data || { title, folder, allowJokers, qs };
+    const payload = data || { title, folder, allowJokers, qs, timing };
     if (!payload.title.trim()) { setSaveState('needsTitle'); return false; }
-    const record = { title: payload.title.trim(), folder: payload.folder.trim(), questions: payload.qs, allowJokers: payload.allowJokers };
+    const record = { title: payload.title.trim(), folder: payload.folder.trim(), questions: payload.qs, allowJokers: payload.allowJokers, timing: payload.timing || timing };
     if (JSON.stringify(record).length > 950000) { setSaveState('tooBig'); return false; }
     setSaveState('saving');
     try {
@@ -83,10 +93,10 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
     if (firstRender.current) { firstRender.current = false; return; }
     setSaveState(title.trim() ? 'dirty' : 'needsTitle');
     clearTimeout(saveTimer.current);
-    const snapshot = { title, folder, allowJokers, qs };
+    const snapshot = { title, folder, allowJokers, qs, timing };
     saveTimer.current = setTimeout(() => saveNow(snapshot), 1200);
     return () => clearTimeout(saveTimer.current);
-  }, [title, folder, allowJokers, qs]);
+  }, [title, folder, allowJokers, qs, timing]);
 
   const flushSave = async () => {
     clearTimeout(saveTimer.current);
@@ -279,7 +289,7 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
     if (qs.length === 0) return showToast('Füge zuerst mindestens ein Element hinzu.');
     if (allWarnings.length > 0 && !window.confirm(`${allWarnings.length} Element(e) haben noch offene Hinweise (⚠️ in der Liste). Trotzdem starten?`)) return;
     await flushSave();
-    onCreate(qs, allowJokers);
+    onCreate(qs, allowJokers, { templateId: quizIdRef.current });
   };
   const goBack = async () => {
     if (!title.trim() && qs.some(q => (q.q || '').trim() || q.imgUrl) && !window.confirm('Dein Quiz hat noch keinen Titel und wurde deshalb nicht gespeichert. Trotzdem verlassen?')) return;
@@ -819,6 +829,50 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
                   </select>
                 </div>
               </div>
+              <div className="bg-amber-50/50 border border-[#E6D6B8] rounded-2xl p-4 space-y-3">
+                <FieldLabel>🏆 Punkte</FieldLabel>
+                <div className="grid sm:grid-cols-2 gap-2">
+                  {GEO_MODES.map(m => (
+                    <button key={m.value} onClick={() => updateItem(q._key, { geoScoring: m.value })} className={`text-left p-3 rounded-xl border-2 ${getGeoMode(q) === m.value ? 'border-[#D4A12A] bg-white' : 'border-[#E6D6B8] bg-white/60'}`}>
+                      <div className="font-bold text-sm text-[#14284B]">{m.label}</div><div className="text-xs text-slate-500">{m.hint}</div>
+                    </button>
+                  ))}
+                </div>
+                {(getGeoMode(q) === 'ranked' || getGeoMode(q) === 'auto') && (
+                  <div className="flex flex-wrap items-center gap-2 text-sm">
+                    <span className="font-semibold text-[#14284B]">Punkte für Platz</span>
+                    {getGeoRankPoints(q).map((pt, pi) => (
+                      <label key={pi} className="flex items-center gap-1 bg-white rounded-lg border border-[#E6D6B8] px-2 py-1">
+                        <span className="text-xs text-slate-400">{pi + 1}.</span>
+                        <input type="number" min="0" max="20" className="w-12 text-center font-bold outline-none" value={pt} onChange={e => updateItem(q._key, { geoRankPoints: getGeoRankPoints(q).map((x, xi) => xi === pi ? Math.max(0, parseInt(e.target.value) || 0) : x) })} />
+                      </label>
+                    ))}
+                    {getGeoMode(q) === 'ranked' && getGeoRankPoints(q).length < 6 && <button onClick={() => updateItem(q._key, { geoRankPoints: [...getGeoRankPoints(q), 1] })} className="text-xs font-bold text-[#14284B] px-2">＋ Platz</button>}
+                    {getGeoMode(q) === 'ranked' && getGeoRankPoints(q).length > 1 && <button onClick={() => updateItem(q._key, { geoRankPoints: getGeoRankPoints(q).slice(0, -1) })} className="text-xs font-bold text-slate-400 px-2">− Platz</button>}
+                  </div>
+                )}
+                {getGeoMode(q) === 'nearest' && (
+                  <label className="flex items-center gap-2 text-sm font-semibold text-[#14284B]">Punkte für den nächsten Tipp
+                    <input type="number" min="1" max="20" className="w-16 bg-white p-1.5 rounded-lg border border-[#E6D6B8] text-center font-bold" value={getGeoTopPoints(q)} onChange={e => updateItem(q._key, { geoTopPoints: Math.max(1, parseInt(e.target.value) || 1) })} />
+                  </label>
+                )}
+                {getGeoMode(q) === 'distance' && (
+                  <div className="space-y-2">
+                    {getGeoTiers(q).map((t, ti, all) => (
+                      <div key={ti} className="flex items-center gap-2 text-sm">
+                        <span className="text-slate-500 w-10">bis</span>
+                        <input type="number" min="0" className="w-24 bg-white p-1.5 rounded-lg border border-[#E6D6B8] text-center font-bold" value={t.km} onChange={e => updateItem(q._key, { geoTiers: all.map((x, xi) => xi === ti ? { ...x, km: Math.max(0, parseFloat(e.target.value) || 0) } : x) })} />
+                        <span className="text-slate-500">km →</span>
+                        <input type="number" min="0" max="20" className="w-16 bg-white p-1.5 rounded-lg border border-[#E6D6B8] text-center font-bold" value={t.points} onChange={e => updateItem(q._key, { geoTiers: all.map((x, xi) => xi === ti ? { ...x, points: Math.max(0, parseInt(e.target.value) || 0) } : x) })} />
+                        <span className="text-slate-500">Punkte</span>
+                        {all.length > 1 && <button onClick={() => updateItem(q._key, { geoTiers: all.filter((_, xi) => xi !== ti) })} className="text-slate-300 hover:text-red-500 px-1">✕</button>}
+                      </div>
+                    ))}
+                    {getGeoTiers(q).length < 6 && <button onClick={() => { const all = getGeoTiers(q); const last = all[all.length - 1]; updateItem(q._key, { geoTiers: [...all, { km: (last?.km || 100) * 2, points: Math.max(0, (last?.points || 1) - 1) }] }); }} className="text-xs font-bold text-[#14284B]">＋ Stufe</button>}
+                    <p className="text-xs text-slate-500">Weiter weg als die letzte Stufe = 0 Punkte. Die Stufen werden automatisch nach km sortiert.</p>
+                  </div>
+                )}
+              </div>
               <div>
                 <FieldLabel>👀 Vorschau: So sehen es die Spieler</FieldLabel>
                 <div className="w-full max-w-md rounded-2xl overflow-hidden border border-[#DCC7A0] z-0 relative" style={{ height: '260px' }}>
@@ -869,6 +923,17 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
             </div>
           )}
 
+          {/* Dauer */}
+          <div className="flex flex-wrap items-center gap-3 text-sm bg-slate-50 rounded-xl px-4 py-3 border border-[#EFE3CC]">
+            <span className="font-semibold text-[#14284B]">⏱️ Dauer</span>
+            <span className="text-slate-500">geschätzt {fmtItem(estimateItemSeconds({ ...q, estMinutes: 0 }, timingFull))}</span>
+            {lastItems[q._key] && <span className="text-emerald-700 font-semibold">· zuletzt {fmtItem(lastItems[q._key])}</span>}
+            <span className="text-slate-300">·</span>
+            <label className="flex items-center gap-2 text-slate-500">eigene Dauer
+              <input type="number" min="0" step="0.5" className="w-20 bg-white p-1.5 rounded-lg border border-[#E6D6B8] text-center" placeholder="–" value={q.estMinutes || ''} onChange={e => updateItem(q._key, { estMinutes: Math.max(0, parseFloat(String(e.target.value).replace(',', '.')) || 0) })} /> min
+            </label>
+          </div>
+
           {/* Moderationsnotiz */}
           <div>
             <FieldLabel>🎤 Moderationsnotiz (nur für dich in der Moderatoren-Ansicht)</FieldLabel>
@@ -894,6 +959,12 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
             <span className={`font-semibold ${saveLabel.cls}`}>{saveLabel.text}</span>
           </div>
         </div>
+        {(() => { const est = estimateQuiz(qs, timingFull); const st = timingStatus(est.total, timing.targetMinutes); return (
+          <button onClick={() => setShowTiming(true)} className={`px-4 py-2 rounded-xl border font-bold flex flex-col items-start leading-tight ${st.text ? st.cls : 'border-[#E6D6B8] text-slate-600 hover:bg-slate-50'}`} title="Geschätzte Dauer – klicken für Details">
+            <span>⏱️ ca. {fmtDuration(est.total)}</span>
+            {st.text && <span className="text-[11px] font-semibold opacity-80">{timing.targetMinutes ? `Ziel ${fmtDuration(timing.targetMinutes * 60, true)} · ` : ''}{st.text}</span>}
+          </button>
+        ); })()}
         <button onClick={() => setShowSettings(true)} className="px-4 py-3 rounded-xl border border-[#E6D6B8] text-slate-600 font-bold hover:bg-slate-50 flex items-center gap-2">⚙️ <span className="hidden sm:inline">Quiz-Einstellungen</span></button>
         <button onClick={startQuiz} className="bg-emerald-500 hover:bg-emerald-600 text-white px-6 py-3 rounded-xl font-bold shadow-md flex items-center gap-2"><Play size={18}/> Quiz starten</button>
       </div>
@@ -962,6 +1033,8 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
                       <div className={`text-sm truncate ${isInfoItem(q) ? 'text-slate-500 italic' : 'font-semibold text-[#14284B]'}`}>{getItemTitle(q)}</div>
                       <div className="text-[11px] text-slate-400 flex gap-2">
                         <span>{isInfoItem(q) ? info.label : `Frage ${getQuestionNumber(qs, i)} · ${info.label}`}</span>
+                        <span className={Number(q.estMinutes) > 0 ? 'text-[#B98A1C] font-semibold' : ''} title={Number(q.estMinutes) > 0 ? 'Eigene Dauer' : 'Geschätzte Dauer'}>· {q.type === 'round' ? `Runde ≈ ${fmtDuration(estimateQuiz(qs, timingFull).rounds.find(r => r.from === i)?.sec || 0, true)}` : `~${fmtItem(estimateItemSeconds(q, timingFull))}`}</span>
+                        {lastItems[q._key] && q.type !== 'round' && <span className="text-emerald-700" title="So lange hat es beim letzten Quizabend gedauert">· zuletzt {fmtItem(lastItems[q._key])}</span>}
                         {allowJokers && q.isJoker && <span>🌟</span>}
                       </div>
                     </div>
@@ -1034,6 +1107,8 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
           showToast(questAI.revise ? "🔁 Änderungen übernommen" : `🍾 ${incoming.stages.reduce((n, st) => n + st.riddles.length, 0)} Rätsel übernommen`);
         }} />;
       })()}
+
+      {showTiming && <TimingModal qs={qs} timing={timing} stats={learnStats} runs={runs} onChange={setTiming} onClose={() => setShowTiming(false)} />}
 
       {showSettings && (
         <Modal title="⚙️ Quiz-Einstellungen" onClose={() => setShowSettings(false)}>

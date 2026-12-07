@@ -11,6 +11,7 @@ import { Sound } from '../lib/sound';
 import { PlayerDashboard } from './PlayerDashboard';
 import { FitStage, SlideCanvas, getSlideBullets, usesBulletReveal } from '../components/Slides';
 import { NumberLine } from '../components/NumberLine';
+import { describeGeoScoring, getGeoPoints } from '../lib/geoScoring';
 import { SwarmReveal } from '../components/Swarm';
 import { applySwarmDelta, computeSwarmResult, resolveSwarmKey } from '../lib/swarm';
 import { RegattaHostView } from '../components/Regatta';
@@ -379,7 +380,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
       </div>
       
       {!isBeamer ? (
-        <button onClick={()=>updateDoc(doc(db,'rooms',room.id),{status:'active'})} disabled={players.length===0} className="bg-emerald-500 text-white px-24 py-8 rounded-full text-4xl font-bold shadow-xl transition-all mt-10">Quiz starten!</button>
+        <button onClick={()=>updateDoc(doc(db,'rooms',room.id),{status:'active', itemStartedAt: Date.now()})} disabled={players.length===0} className="bg-emerald-500 text-white px-24 py-8 rounded-full text-4xl font-bold shadow-xl transition-all mt-10">Quiz starten!</button>
       ) : (
         <p className="text-xl text-slate-400 mt-10 animate-pulse font-bold uppercase tracking-widest">Warte auf Quizmaster...</p>
       )}
@@ -524,14 +525,11 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
   const geoSortedPlayers = q.type === 'geo'
       ? [...players].sort((a, b) => (getGeoDist(a) ?? Infinity) - (getGeoDist(b) ?? Infinity))
       : players;
+  const geoTeamCount = new Set(players.map(getTeamId)).size;
+  const geoAllDists = players.map(p => getGeoDist(p)).filter(d => d !== null);
+  const geoSuggest = (p) => getGeoPoints(q, getGeoDist(p), geoAllDists, geoTeamCount);
   const awardGeoPoints = async () => {
-      const dists = players.map(p => getGeoDist(p)).filter(d => d !== null);
-      await Promise.all(players.map(p => {
-          const d = getGeoDist(p);
-          if (d === null) return onCorrect(p.id, 0);
-          const rank = dists.filter(x => x < d).length; // Gleichstand = gleicher Platz
-          return onCorrect(p.id, [3, 2, 1][rank] || 0);
-      }));
+      await Promise.all(players.map(p => onCorrect(p.id, geoSuggest(p))));
   };
 
   const playerPins = players.map(p => {
@@ -817,8 +815,8 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
               <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
                 <h3 className="text-xl font-bold text-slate-600">{q.type === 'geo' ? '📏 Wer war am nächsten dran?' : 'Antworten bewerten'}</h3>
                 {q.type === 'geo' && !isBeamer && (
-                  <button onClick={() => runOnce(awardGeoPoints)} className="bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 px-4 py-2 rounded-xl font-bold text-sm transition-colors" title="Nächster Tipp 3 Punkte, Zweiter 2, Dritter 1 – du kannst danach noch einzeln ändern">
-                    ⚡ Punkte-Vorschlag 3 · 2 · 1 übernehmen
+                  <button onClick={() => runOnce(awardGeoPoints)} className="bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-200 px-4 py-2 rounded-xl font-bold text-sm transition-colors" title="Punkte laut Einstellung im Editor – du kannst danach noch einzeln ändern">
+                    ⚡ Punkte-Vorschlag übernehmen ({describeGeoScoring(q, geoTeamCount)})
                   </button>
                 )}
               </div>
@@ -845,6 +843,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
                             <p className="text-2xl font-black mt-1 text-[#14284B]">
                                {dist !== null && !isNaN(dist) && pIdx < 3 ? ['🥇 ', '🥈 ', '🥉 '][pIdx] : ''}
                                {dist !== null && !isNaN(dist) ? `${dist.toFixed(1)} km entfernt` : 'Kein Pin gesetzt'}
+                               {!isBeamer && dist !== null && !isNaN(dist) && <span className="ml-3 text-base font-bold text-amber-600">→ Vorschlag {geoSuggest(p)} Pkt</span>}
                             </p>
                         ) : (
                             <p className="text-2xl italic mt-1 text-[#14284B] font-medium">"{p.currentAnswer||'---'}"</p>

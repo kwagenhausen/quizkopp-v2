@@ -5,6 +5,7 @@ import { db } from '../firebase';
 import { TEAM_STYLES, getQuestionTotal, getTeamId, getTeamStyleIndex } from '../lib/helpers';
 import { Modal, TeamAvatar } from '../components/ui';
 import { deleteImages, scanImages } from '../lib/images';
+import { estimateQuiz, fmtDuration } from '../lib/timing';
 
 export function LoginView({ onJoin, onAdmin, onJoinBeamer, onJoinObserver }) {
   // Raum-Code aus dem Link übernehmen (z.B. vom QR-Code: ...?raum=AB12)
@@ -180,7 +181,7 @@ export function Library({ onSelect, onEdit, onBack, db }) {
   const [toast, setToast] = useState('');
 
   useEffect(() => { 
-    getDocs(collection(db,'quiz_templates')).then(s => setT(s.docs.map(d => ({id:d.id, ...d.data()})))); 
+    getDocs(collection(db,'quiz_templates')).then(s => setT(s.docs.filter(d => !d.id.startsWith('_')).map(d => ({id:d.id, ...d.data()})))); 
   }, []);
 
   const deleteQuiz = async (id) => { 
@@ -238,7 +239,7 @@ export function Library({ onSelect, onEdit, onBack, db }) {
     const qs = x.questions || [];
     const games = qs.filter(q => ['regatta', 'quest', 'glasen', 'flags', 'hering', 'seagull'].includes(q.type)).length;
     const slides = qs.filter(q => ['slide', 'round'].includes(q.type)).length;
-    return [`${getQuestionTotal(qs)} Fragen`, slides ? `${slides} Folien` : null, games ? `${games} Games` : null].filter(Boolean).join(' · ');
+    return [`${getQuestionTotal(qs)} Fragen`, slides ? `${slides} Folien` : null, games ? `${games} Games` : null, qs.length ? `⏱️ ca. ${fmtDuration(estimateQuiz(qs, x.timing).total)}` : null, (x.runs || []).length ? `zuletzt ${fmtDuration(x.runs[x.runs.length - 1].total + ((x.timing && x.timing.openingMinutes) ?? 10) * 60)}` : null].filter(Boolean).join(' · ');
   };
 
   return (
