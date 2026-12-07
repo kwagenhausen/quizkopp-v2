@@ -22,8 +22,9 @@ export const ARCADE_INFO = {
   },
   hering: {
     icon: '🐟', title: 'Hau den Hering', badge: 'HAU DEN HERING · REAKTION',
-    howto: 'Tippt die Heringe an, bevor sie wieder abtauchen. Aber Finger weg von den Krabben – die kosten Punkte!',
-    unit: (n) => `${n} Hering${n === 1 ? '' : 'e'}`,
+    howto: 'Tippt die Heringe an, bevor sie wieder abtauchen (+1). Aber Finger weg von den Krabben – jede kostet 2 Punkte!',
+    unit: (n) => `${n} Punkt${n === 1 ? '' : 'e'}`,
+    detail: (n, d) => d ? `🐟 ${d.fish}${d.crabs ? ` · 🦀 ${d.crabs} (−${d.crabs * 2})` : ' · 🦀 0'} = ${n}` : null,
   },
   seagull: {
     icon: '🕊️', title: 'Möwenflug', badge: 'MÖWENFLUG · GESCHICK',
@@ -38,14 +39,16 @@ export const getFlagStart = (q) => Math.min(6, Math.max(2, Number(q?.flagStart) 
 export const getFlagCount = (q) => (Number(q?.flagCount) === 6 ? 6 : 8);
 
 const historyOf = (room) => room.arcadeHistory || {};
+// Wert anzeigen – bei Hau den Hering als Rechnung: Heringe, Krabben = Punkte
+const showScore = (info, n, d) => (info.detail && info.detail(n, d)) || info.unit(n);
 
 export const computeArcadeResults = (room, players) => {
   const teams = {};
   (players || []).forEach(p => {
     const id = getTeamId(p);
-    if (!teams[id]) teams[id] = { name: id, best: null };
+    if (!teams[id]) teams[id] = { name: id, best: null, detail: null };
     const s = p.arcade && p.arcade.id === room.arcadeId ? p.arcade.best : null;
-    if (s !== null && s !== undefined && (teams[id].best === null || s > teams[id].best)) teams[id].best = s;
+    if (s !== null && s !== undefined && (teams[id].best === null || s > teams[id].best)) { teams[id].best = s; teams[id].detail = p.arcade.detail || null; }
   });
   const rows = Object.values(teams);
   rows.sort((a, b) => (a.best === null) - (b.best === null) || (b.best || 0) - (a.best || 0));
@@ -116,7 +119,7 @@ export function ArcadeHostView({ room, q, players, isBeamer, soundOn, onNext, is
                 <span className="w-8 font-black text-slate-400">{r.best === null ? '–' : `${r.place}.`}</span>
                 <TeamAvatar style={getTeamStyle(r.name, players)} size="sm" />
                 <span className="flex-1 font-bold text-lg truncate">{r.name}</span>
-                <span className="font-mono text-2xl">{r.best === null ? '…' : info.unit(r.best)}</span>
+                <span className="font-mono text-2xl">{r.best === null ? '…' : showScore(info, r.best, r.detail)}</span>
                 {finishedTeams.includes(r.name) && <span className="text-emerald-600 font-bold">✓</span>}
               </div>
             ))}
@@ -131,7 +134,7 @@ export function ArcadeHostView({ room, q, players, isBeamer, soundOn, onNext, is
               <span className="text-3xl w-12">{r.points && r.place <= 3 ? ['🥇', '🥈', '🥉'][r.place - 1] : `${r.place}.`}</span>
               <TeamAvatar style={getTeamStyle(r.name, players)} size="md" />
               <span className="flex-1 font-bold text-xl truncate">{r.name}</span>
-              <span className="font-mono text-3xl">{r.best === null ? 'nicht gespielt' : info.unit(r.best)}</span>
+              <span className="font-mono text-3xl">{r.best === null ? 'nicht gespielt' : showScore(info, r.best, r.detail)}</span>
               <span className="w-16 text-right font-mono text-3xl text-[#D4A12A]">{r.points ? `+${r.points}` : ''}</span>
             </div>
           ))}
@@ -159,9 +162,9 @@ export function ArcadePlayerView({ room, q, player }) {
   const phase = result ? 'done' : room.arcadePhase === 'open' ? 'open' : 'ready';
   const attempts = getArcadeAttempts(q);
   const mineSaved = player.arcade && player.arcade.id === room.arcadeId ? player.arcade : null;
-  const [local, setLocal] = useState({ best: null, tries: 0, last: null });
+  const [local, setLocal] = useState({ best: null, tries: 0, last: null, lastDetail: null, bestDetail: null });
   const [playing, setPlaying] = useState(false);
-  useEffect(() => { setLocal({ best: null, tries: 0, last: null }); setPlaying(false); }, [room.arcadeId]);
+  useEffect(() => { setLocal({ best: null, tries: 0, last: null, lastDetail: null, bestDetail: null }); setPlaying(false); }, [room.arcadeId]);
 
   // Stand vom Server übernehmen (z.B. nach Neuladen der Seite)
   const tries = Math.max(local.tries, mineSaved?.tries || 0);
@@ -174,7 +177,7 @@ export function ArcadePlayerView({ room, q, player }) {
       <div className={`${card} py-12 px-6`}>
         <div className="text-6xl mb-4">{mine && mine.points && mine.place <= 3 ? ['🥇', '🥈', '🥉'][mine.place - 1] : info.icon}</div>
         <h2 className="text-3xl mb-2">{mine && mine.best !== null ? `Platz ${mine.place}` : `${info.title} vorbei`}</h2>
-        {mine && mine.best !== null && <p className="text-slate-500 text-lg">Euer Bestwert: {info.unit(mine.best)}</p>}
+        {mine && mine.best !== null && <p className="text-slate-500 text-lg">Euer Bestwert: {showScore(info, mine.best, mine.detail)}</p>}
         {mine && mine.points > 0 && <p className="text-[#B98A1C] font-bold text-xl mt-2">+{mine.points} Punkte</p>}
       </div>
     );
@@ -190,13 +193,15 @@ export function ArcadePlayerView({ room, q, player }) {
     );
   }
 
-  const onFinish = (score) => {
+  const onFinish = (score, detail = null) => {
     const nextTries = tries + 1;
-    const nextBest = best === null ? score : Math.max(best, score);
-    setLocal({ best: nextBest, tries: nextTries, last: score });
+    const improved = best === null || score > best;
+    const nextBest = improved ? score : best;
+    const bestDetail = improved ? detail : (local.bestDetail || mineSaved?.detail || null);
+    setLocal({ best: nextBest, tries: nextTries, last: score, lastDetail: detail, bestDetail });
     setPlaying(false);
     vibrate([40, 30, 40]);
-    updateDoc(doc(db, 'players', player.id), { arcade: { id: room.arcadeId, best: nextBest, tries: nextTries } }).catch(() => {});
+    updateDoc(doc(db, 'players', player.id), { arcade: { id: room.arcadeId, best: nextBest, tries: nextTries, ...(bestDetail ? { detail: bestDetail } : {}) } }).catch(() => {});
   };
 
   if (playing) {
@@ -210,8 +215,8 @@ export function ArcadePlayerView({ room, q, player }) {
     <div className={`${card} py-10 px-6 space-y-4`}>
       <div className="text-6xl">{info.icon}</div>
       <h2 className="text-3xl">{info.title}</h2>
-      {local.last !== null && <p className="text-2xl font-bold text-[#14284B]">Geschafft: {info.unit(local.last)}</p>}
-      {best !== null && <p className="text-slate-500">Euer Bestwert: <b>{info.unit(best)}</b></p>}
+      {local.last !== null && <p className="text-2xl font-bold text-[#14284B]">Geschafft: {showScore(info, local.last, local.lastDetail)}</p>}
+      {best !== null && attempts > 1 && <p className="text-slate-500">Euer Bestwert: <b>{showScore(info, best, local.bestDetail || mineSaved?.detail)}</b></p>}
       {left > 0 ? (
         <>
           {tries === 0 && <p className="text-slate-500">{info.howto}</p>}

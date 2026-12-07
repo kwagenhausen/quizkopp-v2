@@ -148,7 +148,7 @@ export function HeringGame({ q, seed, onFinish }) {
   const [now, setNow] = useState(0);
   const [score, setScore] = useState(0);
   const [hit, setHit] = useState({}); // id -> 'fish' | 'crab'
-  const t0 = useRef(0), raf = useRef(0), done = useRef(false), scoreRef = useRef(0);
+  const t0 = useRef(0), raf = useRef(0), done = useRef(false), scoreRef = useRef(0), tally = useRef({ fish: 0, crabs: 0 });
 
   useEffect(() => {
     if (!started) return;
@@ -157,7 +157,7 @@ export function HeringGame({ q, seed, onFinish }) {
       const t = performance.now() - t0.current;
       setNow(t);
       if (t >= seconds * 1000) {
-        if (!done.current) { done.current = true; Sound.timeUp(); setTimeout(() => onFinish(Math.max(0, scoreRef.current)), 1200); }
+        if (!done.current) { done.current = true; Sound.timeUp(); setTimeout(() => onFinish(Math.max(0, scoreRef.current), { ...tally.current }), 1600); }
         return;
       }
       raf.current = requestAnimationFrame(tick);
@@ -174,6 +174,7 @@ export function HeringGame({ q, seed, onFinish }) {
     const crab = e.crab;
     setHit(h => ({ ...h, [e.id]: crab ? 'crab' : 'fish' }));
     scoreRef.current += crab ? -2 : 1;
+    tally.current = crab ? { ...tally.current, crabs: tally.current.crabs + 1 } : { ...tally.current, fish: tally.current.fish + 1 };
     setScore(scoreRef.current);
     if (crab) { vibrate(200); Sound.buzzer(); } else { vibrate(20); Sound.pop(); }
   };
@@ -182,7 +183,7 @@ export function HeringGame({ q, seed, onFinish }) {
   return (
     <div className="max-w-md mx-auto select-none space-y-4" style={{ touchAction: 'manipulation' }}>
       <div className="flex justify-between items-end">
-        <div><div className="text-xs font-black tracking-widest text-slate-400">HERINGE</div><div className="text-5xl font-black text-[#14284B] font-mono">{Math.max(0, score)}</div></div>
+        <div><div className="text-xs font-black tracking-widest text-slate-400">PUNKTE</div><div className="text-5xl font-black text-[#14284B] font-mono">{Math.max(0, score)}</div><div className="text-xs font-bold text-slate-400">🐟 {tally.current.fish} · 🦀 {tally.current.crabs}</div></div>
         <div className="text-right"><div className="text-xs font-black tracking-widest text-slate-400">ZEIT</div><div className={`text-5xl font-mono ${left < 5 ? 'text-[#D93A2B]' : 'text-[#14284B]'}`}>{Math.ceil(left)}</div></div>
       </div>
       <div className="h-2 rounded-full bg-[#E6D6B8] overflow-hidden"><div className="h-full bg-[#D4A12A]" style={{ width: `${(left / seconds) * 100}%` }} /></div>
@@ -203,7 +204,13 @@ export function HeringGame({ q, seed, onFinish }) {
           );
         })}
       </div>
-      {over && <div className="text-center text-2xl font-black text-[#14284B]">⏱️ Zeit um! {Math.max(0, score)} Heringe</div>}
+      {over && (
+        <div className="text-center text-[#14284B] bg-[#FFFBF3] border border-[#E6D6B8] rounded-2xl p-4">
+          <div className="text-xl font-black mb-1">⏱️ Zeit um!</div>
+          <div className="text-lg">🐟 {tally.current.fish} Heringe · 🦀 {tally.current.crabs} Krabben{tally.current.crabs ? ` (−${tally.current.crabs * 2})` : ''}</div>
+          <div className="text-3xl font-black mt-1">= {Math.max(0, score)} Punkte</div>
+        </div>
+      )}
       <style>{`@keyframes qkPop { from { transform: translateY(60%) scale(.6); } to { transform: none; } } @keyframes qkHit { to { transform: scale(1.4); opacity: 0; } }`}</style>
     </div>
   );
