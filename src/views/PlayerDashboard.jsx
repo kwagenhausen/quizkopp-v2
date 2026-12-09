@@ -260,7 +260,7 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
                 <div className={`py-10 rounded-3xl border-2 text-center ${player.wasCorrect?'bg-emerald-50 border-emerald-500 text-emerald-500':'bg-red-50 border-red-500 text-red-500'}`}>
                     <h3 className="text-2xl font-bold">{player.wasCorrect ? successText : q.type === 'swarm' ? '🐟 Diesmal gegen den Strom – kein Punkt.' : 'Leider kein Punkt.'}</h3>
                  {swarmInfo && swarmInfo.group && (
-                     <p className="mt-3 text-[#14284B] font-semibold">Euer Schwarm: <b>„{swarmInfo.group.label}“</b> · {swarmInfo.group.teams.length} {swarmInfo.group.teams.length === 1 ? 'Team' : 'Teams'}</p>
+                     <p className="mt-3 text-[#14284B] font-semibold">Euer Schwarm: <b>„{swarmInfo.group.label}“</b> · {swarmInfo.group.teams.length} {swarmInfo.group.teams.length === 1 ? 'Stimme' : 'Stimmen'}</p>
                  )}
                     {q.correctValue && (
                         <div className="mt-6">

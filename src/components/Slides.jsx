@@ -24,6 +24,11 @@ export const SLIDE_THEMES = {
   sea:   { label: 'Meer',  bg: '#2F6FA8', text: '#FFFFFF', title: '#FFFFFF', accent: '#FFD166', sub: '#E0EEF9', wave1: '#4A90C8', wave2: '#14284B', pill: 'rgba(20,40,75,0.35)' },
 };
 
+// Hintergrund für Fragen & Games auf dem Beamer (Folien nutzen slideBg direkt)
+const GAMES = ['regatta', 'quest', 'glasen', 'flags', 'hering', 'seagull'];
+export const getItemTheme = (q) => (q && SLIDE_THEMES[q.slideBg] ? q.slideBg : (q && GAMES.includes(q.type) ? 'cream' : 'navy'));
+export const stageClass = (theme) => (theme === 'navy' ? 'qk-stage' : theme === 'sea' ? 'qk-stage qk-sea' : '');
+
 export const getSlideLayout = (q) => {
   if (!q) return 'title';
   if (q.type === 'round') return q.imgUrl ? 'image' : 'round'; // ältere Runden mit eigenem Bild bleiben so

@@ -4,11 +4,11 @@ import { ArrowDown, ArrowUp, ChevronLeft, Clock, Copy, Download, FolderOpen, Ima
 import { GeoMap, MAP_STYLES, MAP_VIEWS, MapErrorBoundary } from '../components/GeoMap';
 import { FieldLabel, ImageInput, Modal, QuizImage, Toggle, TypePicker, ZoomFocusPicker } from '../components/ui';
 import { db } from '../firebase';
-import { ZOOM_DEFAULT_SECONDS, getMediaType, getQuestionNumber, getQuestionTotal, getRoundNumber, getSlideTemplate, isInfoItem, isSlideLike } from '../lib/helpers';
+import { ZOOM_DEFAULT_SECONDS, getMediaType, getQuestionNumber, getQuestionTotal, getRoundNumber, getSlideTemplate, isGameItem, isInfoItem, isSlideLike } from '../lib/helpers';
 import { uploadQuizImage } from '../lib/images';
 import { DEFAULT_GEO, QUESTION_TYPES, applyTypeDefaults, createItem, getItemTitle, getTypeInfo, getWarnings, makeKey, withKey } from '../lib/questionTypes';
 import { EditorPreview } from './EditorPreview';
-import { SLIDE_LAYOUTS, SLIDE_THEMES, getSlideLayout } from '../components/Slides';
+import { SLIDE_LAYOUTS, SLIDE_THEMES, getItemTheme, getSlideLayout } from '../components/Slides';
 import { QUEST_BONUS_MODES, getQuestBonusMode, makeRiddle, makeStage } from '../components/Quest';
 import { SWARM_SCORING } from '../lib/swarm';
 import { GEO_MODES, getGeoMode, getGeoRankPoints, getGeoTiers, getGeoTopPoints } from '../lib/geoScoring';
@@ -682,6 +682,27 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
                   {(q.options || []).length < 6 && <button onClick={() => updateItem(q._key, { options: [...(q.options || []), ''] })} className="mt-2 text-sm font-bold text-[#14284B]">＋ Möglichkeit hinzufügen</button>}
                 </div>
               )}
+              <div className="bg-[#F4E9D4]/50 border border-dashed border-[#DCC7A0] rounded-2xl p-4 space-y-3">
+                <FieldLabel>🎙️ Vorab-Stimmen (optional)</FieldLabel>
+                <p className="text-xs text-slate-500 -mt-1">Deine eigene Meinung und die von weiteren Befragten (z.B. Familie, Freunde). Sie zählen im Schwarm mit, bekommen aber keine Punkte. Bei der Auflösung erscheinen sie mit 🎙️.</p>
+                {(q.swarmVoters || []).map((v, vi) => (
+                  <div key={v.id || vi} className="flex flex-wrap items-center gap-2">
+                    <input className="w-40 bg-white p-2 rounded-lg border border-[#E6D6B8] text-sm font-semibold" placeholder="Name" value={v.name || ''} onChange={e => updateItem(q._key, { swarmVoters: q.swarmVoters.map((x, xi) => xi === vi ? { ...x, name: e.target.value } : x) })} />
+                    {q.swarmMode === 'choice' ? (
+                      <select className="flex-1 min-w-[160px] bg-white p-2 rounded-lg border border-[#E6D6B8] text-sm" value={v.answer ?? ''} onChange={e => updateItem(q._key, { swarmVoters: q.swarmVoters.map((x, xi) => xi === vi ? { ...x, answer: e.target.value === '' ? '' : Number(e.target.value) } : x) })}>
+                        <option value="">– Antwort wählen –</option>
+                        {(q.options || []).map((o, oi) => (o || '').trim() && <option key={oi} value={oi}>{'ABCDEF'[oi]}: {o}</option>)}
+                      </select>
+                    ) : (
+                      <input className="flex-1 min-w-[160px] bg-white p-2 rounded-lg border border-[#E6D6B8] text-sm" placeholder="Antwort" value={v.answer || ''} onChange={e => updateItem(q._key, { swarmVoters: q.swarmVoters.map((x, xi) => xi === vi ? { ...x, answer: e.target.value } : x) })} />
+                    )}
+                    <button onClick={() => updateItem(q._key, { swarmVoters: q.swarmVoters.filter((_, xi) => xi !== vi) })} className="text-slate-300 hover:text-red-500 px-1" title="Entfernen">✕</button>
+                  </div>
+                ))}
+                {(q.swarmVoters || []).length < 10 && (
+                  <button onClick={() => updateItem(q._key, { swarmVoters: [...(q.swarmVoters || []), { id: Math.random().toString(36).slice(2, 8), name: (q.swarmVoters || []).length ? '' : 'Quizmaster', answer: '' }] })} className="text-sm font-bold text-[#14284B]">＋ {(q.swarmVoters || []).length ? 'Weitere Person' : 'Meine Meinung hinzufügen'}</button>
+                )}
+              </div>
               <div>
                 <FieldLabel>Punkte</FieldLabel>
                 <select className="w-full bg-white p-3 rounded-xl border border-[#E6D6B8] text-[#14284B] font-medium" value={q.swarmScoring || 'ranked'} onChange={e => updateItem(q._key, { swarmScoring: e.target.value })}>
@@ -920,6 +941,20 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
                   {supportsShowAnswers && <Toggle checked={q.showAnswers !== false} onChange={v => updateItem(q._key, { showAnswers: v })} label="📺 Antworten der Spieler auf dem Beamer zeigen" />}
                 </div>
               )}
+            </div>
+          )}
+
+          {/* Hintergrund auf dem Beamer (Fragen & Games) */}
+          {!['slide', 'round', 'break'].includes(q.type) && (
+            <div className="flex flex-wrap items-center gap-2 text-sm bg-slate-50 rounded-xl px-4 py-3 border border-[#EFE3CC]">
+              <span className="font-semibold text-[#14284B] mr-1">🎨 Hintergrund auf dem Beamer</span>
+              {Object.entries(SLIDE_THEMES).map(([k, th]) => (
+                <button key={k} onClick={() => updateItem(q._key, { slideBg: k })} className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border-2 font-bold bg-white ${getItemTheme(q) === k ? 'border-[#D4A12A]' : 'border-transparent'}`}>
+                  <span className="w-4 h-4 rounded-full border border-slate-200" style={{ background: th.bg }} />{th.label}
+                </button>
+              ))}
+              <button onClick={() => { const theme = getItemTheme(q); const isGame = isGameItem(q); setQs(prev => prev.map(x => (!['slide', 'round', 'break'].includes(x.type) && isGameItem(x) === isGame) ? { ...x, slideBg: theme } : x)); showToast(`🎨 ${SLIDE_THEMES[getItemTheme(q)].label} für alle ${isGameItem(q) ? 'Games' : 'Fragen'} übernommen`); }}
+                className="ml-auto text-xs font-bold text-slate-500 hover:text-[#14284B] underline">für alle {isGameItem(q) ? 'Games' : 'Fragen'} übernehmen</button>
             </div>
           )}
 

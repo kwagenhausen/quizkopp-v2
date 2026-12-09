@@ -529,6 +529,12 @@ button.bg-\\[\\#D4A12A\\]:active, button.bg-emerald-500:active { transform: tran
 .qk-stage :is(.text-slate-400, .text-slate-500, .text-\\[\\#8C7A55\\], .text-\\[\\#2B4470\\]) { color: #C9D3E3 !important; }
 .qk-stage :is(.bg-slate-50, .bg-\\[\\#F8EFDF\\], .bg-\\[\\#F0E3C8\\]) { background-color: rgba(244,233,212,0.09) !important; }
 .qk-stage :is(.border-\\[\\#E6D6B8\\], .border-\\[\\#EFE3CC\\], .border-\\[\\#DCC7A0\\]) { border-color: rgba(244,233,212,0.2) !important; }
+/* Meer-Bühne */
+.qk-stage.qk-sea { background: #2F6FA8 !important; border-color: #24578A !important; }
+.qk-stage.qk-sea :is(.text-slate-400, .text-slate-500, .text-\\[\\#8C7A55\\], .text-\\[\\#2B4470\\]) { color: #E0EEF9 !important; }
+/* dunkle Flächen auf der Bühne leicht aufhellen, damit sie sichtbar bleiben */
+.qk-stage .bg-\\[\\#14284B\\] { background-color: rgba(244,233,212,0.14) !important; }
+.qk-stage :is(.bg-\\[\\#FFFBF3\\], .bg-white, .bg-emerald-50, .bg-amber-50) .bg-\\[\\#14284B\\] { background-color: #14284B !important; }
 /* helle Inseln auf der Bühne (Karten, Hinweise) behalten dunkle Schrift */
 .qk-stage :is(.bg-\\[\\#FFFBF3\\], .bg-white, .bg-emerald-50, .bg-amber-50, .bg-red-50, .bg-yellow-50, .bg-orange-50, .bg-green-50, .bg-blue-50) { color: #14284B; }
 .qk-stage :is(.bg-\\[\\#FFFBF3\\], .bg-white, .bg-emerald-50, .bg-amber-50, .bg-red-50, .bg-yellow-50, .bg-orange-50, .bg-green-50, .bg-blue-50) :is(.text-\\[\\#14284B\\], .text-\\[\\#0E1D38\\], .text-slate-600) { color: #14284B !important; }

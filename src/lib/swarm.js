@@ -35,9 +35,20 @@ export const resolveSwarmKey = (merges, key) => {
   return key;
 };
 
-// Schwärme bilden: [{ key, label, teams: [{ tId, raw, member }] }], größte zuerst
+// Vorab-Stimmen (Quizmaster & weitere Befragte): zählen im Schwarm mit, bekommen aber keine Punkte
+export const getSwarmVoters = (q) => (q.swarmVoters || []).filter(v => {
+  if (q.swarmMode === 'choice') return v.answer !== '' && v.answer !== null && v.answer !== undefined && (q.options || [])[Number(v.answer)];
+  return String(v.answer || '').trim();
+});
+const voterAnswers = (q) => getSwarmVoters(q).map((v, i) => ({
+  tId: `__voter_${v.id || i}`, virtual: true, name: (v.name || '').trim() || 'Vorab-Stimme',
+  raw: q.swarmMode === 'choice' ? q.options[Number(v.answer)] : String(v.answer).trim(),
+  choice: q.swarmMode === 'choice' ? Number(v.answer) : null,
+}));
+
+// Schwärme bilden: [{ key, label, teams: [{ tId, raw, member, virtual? }] }], größte zuerst
 export const buildSwarms = (q, players, merges = {}) => {
-  const answers = getTeamSwarmAnswers(q, players);
+  const answers = [...getTeamSwarmAnswers(q, players), ...voterAnswers(q)];
   const clusters = [];
   answers.forEach(a => {
     let c;
@@ -81,6 +92,7 @@ export const computeSwarmResult = (q, players, merges = {}, questionIndex = null
   const groups = scoreSwarms(q, buildSwarms(q, players, merges));
   const teamPoints = {};
   groups.forEach(g => g.teams.forEach(t => {
+    if (t.virtual) return;
     const joker = questionIndex !== null && (players || []).some(p => getTeamId(p) === t.tId && p.jokerQuestion === questionIndex);
     teamPoints[t.tId] = g.points * (joker ? 2 : 1);
   }));

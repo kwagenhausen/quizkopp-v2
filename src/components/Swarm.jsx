@@ -43,7 +43,9 @@ export function SwarmReveal({ groups, players, onMerge, onSplit, revealKey }) {
               <div className="flex-1 min-w-[180px]">
                 <div className="text-2xl md:text-3xl font-black leading-tight">{g.label}</div>
                 <div className="flex flex-wrap gap-2 mt-2">
-                  {g.teams.map(t => (
+                  {g.teams.map(t => t.virtual ? (
+                    <span key={t.tId} className="flex items-center gap-1 bg-[#F4E9D4] border border-dashed border-[#B98A1C] rounded-full px-3 py-0.5 text-sm font-bold" title="Vorab-Stimme – zählt mit, bekommt keine Punkte">🎙️ {t.name}</span>
+                  ) : (
                     <span key={t.tId} className="flex items-center gap-1.5 bg-white/80 border border-[#E6D6B8] rounded-full pl-1 pr-3 py-0.5 text-sm font-bold" title={t.raw}>
                       <TeamAvatar style={getPlayerStyle(t.member, players)} size="xs" />{t.tId}
                     </span>
@@ -51,7 +53,7 @@ export function SwarmReveal({ groups, players, onMerge, onSplit, revealKey }) {
                 </div>
               </div>
               <div className="text-right">
-                <div className="text-sm font-bold text-slate-400">{g.teams.length} {g.teams.length === 1 ? 'Team' : 'Teams'}</div>
+                <div className="text-sm font-bold text-slate-400">{(() => { const real = g.teams.filter(t => !t.virtual).length, v = g.teams.length - real; return `${real} ${real === 1 ? 'Team' : 'Teams'}${v ? ` + 🎙️ ${v}` : ''}`; })()}</div>
                 <div className={`text-2xl font-black ${g.points > 0 ? 'text-emerald-600' : 'text-slate-300'}`}>{g.points > 0 ? `+${g.points}` : '0'}</div>
               </div>
               {host && (

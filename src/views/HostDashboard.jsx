@@ -9,15 +9,22 @@ import { preloadImages } from '../lib/images';
 import { getItemTitle, getTypeInfo } from '../lib/questionTypes';
 import { Sound } from '../lib/sound';
 import { PlayerDashboard } from './PlayerDashboard';
-import { FitStage, SlideCanvas, getSlideBullets, usesBulletReveal } from '../components/Slides';
+import { FitStage, SlideCanvas, getItemTheme, getSlideBullets, stageClass, usesBulletReveal } from '../components/Slides';
 import { NumberLine } from '../components/NumberLine';
 import { describeGeoScoring, getGeoPoints } from '../lib/geoScoring';
 import { SwarmReveal } from '../components/Swarm';
-import { applySwarmDelta, computeSwarmResult, resolveSwarmKey } from '../lib/swarm';
+import { applySwarmDelta, computeSwarmResult, getSwarmVoters, resolveSwarmKey } from '../lib/swarm';
 import { RegattaHostView } from '../components/Regatta';
 import { QuestHostView } from '../components/Quest';
 import { GlasenHostView } from '../components/Glasen';
 import { ARCADE_TYPES, ArcadeHostView } from '../components/Arcade';
+
+// Games auf farbiger Bühne, wenn im Editor Navy oder Meer gewählt ist (Creme = wie bisher)
+const GameStage = ({ q, children }) => {
+  const theme = getItemTheme(q);
+  if (theme === 'cream') return children;
+  return <div className={`${stageClass(theme)} rounded-3xl border p-6 md:p-10 shadow-2xl`}>{children}</div>;
+};
 
 export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn = true, moderatorMode = false, onCorrect, onBuzzerCorrect, onBuzzerWrongContinue, db, isBeamer = false }) {
   const q = room.questions[room.currentQuestionIndex];
@@ -425,13 +432,13 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
 
   if (q.type === 'quest' || q.type === 'glasen' || ARCADE_TYPES.includes(q.type)) {
     const View = q.type === 'quest' ? QuestHostView : q.type === 'glasen' ? GlasenHostView : ArcadeHostView;
-    return <View room={room} q={q} players={players} isBeamer={isBeamer} soundOn={soundOn} onNext={goNext} isLastQuestion={isLastQuestion}
-      footer={presenter ? <div className="max-w-sm"><RegiePanel q={q} nextQ={nextQ} room={room} /></div> : (!isBeamer ? renderSimulatorAndButton() : null)} />;
+    return <GameStage q={q}><View room={room} q={q} players={players} isBeamer={isBeamer} soundOn={soundOn} onNext={goNext} isLastQuestion={isLastQuestion}
+      footer={presenter ? <div className="max-w-sm"><RegiePanel q={q} nextQ={nextQ} room={room} /></div> : (!isBeamer ? renderSimulatorAndButton() : null)} /></GameStage>;
   }
 
   if (q.type === 'regatta') {
-    return <RegattaHostView room={room} q={q} players={players} isBeamer={isBeamer} soundOn={soundOn} onNext={goNext} isLastQuestion={isLastQuestion}
-      footer={presenter ? <div className="max-w-sm"><RegiePanel q={q} nextQ={nextQ} room={room} /></div> : null} />;
+    return <GameStage q={q}><RegattaHostView room={room} q={q} players={players} isBeamer={isBeamer} soundOn={soundOn} onNext={goNext} isLastQuestion={isLastQuestion}
+      footer={presenter ? <div className="max-w-sm"><RegiePanel q={q} nextQ={nextQ} room={room} /></div> : null} /></GameStage>;
   }
 
   if (isSlideLike(q) && presenter) {
@@ -549,7 +556,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
     <>
       <div className="grid lg:grid-cols-4 gap-8 h-full">
         <div className="lg:col-span-3 space-y-6 flex flex-col h-full text-[#14284B]">
-          <div className="qk-stage bg-[#FFFBF3] p-8 md:p-12 rounded-3xl border border-[#E6D6B8] shadow-2xl relative flex-grow flex flex-col overflow-hidden">
+          <div className={`${stageClass(getItemTheme(q))} bg-[#FFFBF3] p-8 md:p-12 rounded-3xl border border-[#E6D6B8] shadow-2xl relative flex-grow flex flex-col overflow-hidden`}>
             <div className="flex justify-between items-center mb-8">
                <div className="flex flex-wrap items-center gap-3">
                  <span className="text-lg font-bold text-slate-400 uppercase tracking-widest bg-slate-50 px-4 py-2 rounded-full border border-[#EFE3CC]">Frage {getQuestionNumber(room.questions, room.currentQuestionIndex)}/{getQuestionTotal(room.questions)}</span>
@@ -793,6 +800,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
             {q.type === 'swarm' && room.status === 'active' && (
               <div className="mb-8">
                 <p className="text-2xl md:text-3xl font-bold text-slate-500 mb-6">🐟 Keine richtige Antwort – schwimmt mit dem Schwarm! Was sagen wohl die anderen Teams?</p>
+                {getSwarmVoters(q).length > 0 && <p className="text-xl font-bold text-slate-500 -mt-3 mb-6">🎙️ {getSwarmVoters(q).length === 1 ? `${(getSwarmVoters(q)[0].name || '').trim() || 'Eine Vorab-Stimme'} schwimmt` : `${getSwarmVoters(q).length} Vorab-Stimmen schwimmen`} schon mit – {getSwarmVoters(q).length === 1 ? 'zählt' : 'zählen'} im Schwarm, {getSwarmVoters(q).length === 1 ? 'bekommt' : 'bekommen'} aber keine Punkte.</p>}
                 {q.swarmMode === 'choice' && (
                   <div className="grid md:grid-cols-2 gap-4">
                     {(q.options || []).map((o, i) => (o || '').trim() && (
