@@ -84,7 +84,9 @@ export const applyTypeDefaults = (q, type) => {
   if (type === 'order' && !(n.orderItems && n.orderItems.length >= 3)) n.orderItems = ['', '', '', ''];
   if (type === 'zoom') {
     n.zoomX = n.zoomX ?? 50; n.zoomY = n.zoomY ?? 50; n.zoomStart = n.zoomStart || 6;
-    if (!(n.timer > 0)) n.timer = 30; // der Zoom läuft im Takt des Timers
+    n.zoomMode = n.zoomMode || 'stop'; // neu: Zoom läuft auf den Handys, Stopp-Prinzip
+    if (n.zoomMode === 'stop') n.timer = 0;
+    else if (!(n.timer > 0)) n.timer = 30; // klassisch: der Zoom läuft im Takt des Timers
   }
   return n;
 };

@@ -2,15 +2,17 @@ import React, { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, CheckCircle, Clock, Pause, Play, Trophy } from 'lucide-react';
 import { GeoMap, MapErrorBoundary } from '../components/GeoMap';
 import { Confetti, LifeRingTimer, QuizImage, TeamAvatar, ZoomImage, useZoomProgress } from '../components/ui';
-import { calculateDistance, countOrderCorrect, getMediaType, getOrderItems, getOrderShuffle, getPlayerStyle, getPodiumSize, getQuestionNumber, getRoundNumber, getSortedTeams, getTeamId, isInfoItem, isManualGraded, isRankRevealed, isSlideLike, getJokerScope, jokerUsedInScope, usedJokerAt, vibrate } from '../lib/helpers';
+import { calculateDistance, countOrderCorrect, fmtPts, getMediaType, getOrderItems, getOrderShuffle, getPlayerStyle, getPodiumSize, getQuestionNumber, getRoundNumber, getSortedTeams, getTeamId, isInfoItem, isManualGraded, isRankRevealed, isSlideLike, getJokerScope, jokerUsedInScope, usedJokerAt, vibrate } from '../lib/helpers';
 import { FitStage, SlideCanvas, getSlideLayout } from '../components/Slides';
 import { RegattaPlayerView } from '../components/Regatta';
 import { QuestPlayerView } from '../components/Quest';
 import { GlasenPlayerView } from '../components/Glasen';
 import { ARCADE_TYPES, ArcadePlayerView } from '../components/Arcade';
 import { computeSwarmResult } from '../lib/swarm';
+import { fmtSec, getStopSec, isZoomStop } from '../lib/zoomStop';
+import { ZoomStopPlayer } from '../components/ZoomStop';
 
-export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUseJoker }) {
+export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUseJoker, onZoomStop }) {
   const q = room.questions[room.currentQuestionIndex];
   
   const initialAnswer = () => q.type === 'geo' ? null : q.type === 'order' ? getOrderShuffle(q) : '';
@@ -200,7 +202,7 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
       } else if (q.type === 'estimation' && player.isBullseye) {
           successText = isJokerActiveNow ? '🎯🌟 VOLLTREFFER! 4 Punkte für euch!' : '🎯 VOLLTREFFER! 2 Punkte für euch!';
       } else if ((isManualGraded(q) || q.type === 'order') && player.currentAwardedPoints !== undefined) {
-          successText = isJokerActiveNow ? `🌟 ${player.currentAwardedPoints} Punkte für euch!` : `${player.currentAwardedPoints} Punkt${player.currentAwardedPoints !== 1 ? 'e' : ''} für euch!`;
+          successText = isJokerActiveNow ? `🌟 ${fmtPts(player.currentAwardedPoints)} Punkte für euch!` : `${fmtPts(player.currentAwardedPoints)} Punkt${player.currentAwardedPoints !== 1 ? 'e' : ''} für euch!`;
       } else {
           successText = isJokerActiveNow ? '🌟 2 Punkte für euch!' : 'Punkt für euch!';
       }
@@ -245,6 +247,9 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
             <div className="mt-8 space-y-4">
                 <div className={`py-10 rounded-3xl border-2 text-center ${player.wasCorrect?'bg-emerald-50 border-emerald-500 text-emerald-500':'bg-red-50 border-red-500 text-red-500'}`}>
                     <h3 className="text-2xl font-bold">{player.wasCorrect ? successText : q.type === 'swarm' ? '🐟 Diesmal gegen den Strom – kein Punkt.' : 'Leider kein Punkt.'}</h3>
+                 {isZoomStop(q) && getStopSec(player, room.currentQuestionIndex) !== null && (
+                     <p className="mt-3 text-[#14284B] font-semibold">⏱ Gestoppt nach {fmtSec(getStopSec(player, room.currentQuestionIndex))}{player.currentAnswer ? ` · „${player.currentAnswer}“` : ''}</p>
+                 )}
                  {swarmInfo && swarmInfo.group && (
                      <p className="mt-3 text-[#14284B] font-semibold">Euer Schwarm: <b>„{swarmInfo.group.label}“</b> · {swarmInfo.group.teams.length} {swarmInfo.group.teams.length === 1 ? 'Stimme' : 'Stimmen'}</p>
                  )}
@@ -288,7 +293,7 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
 
       <h2 className="text-2xl font-bold leading-tight mb-2">{q.q}</h2>
       
-      {q.type === 'zoom' && q.imgUrl && q.showImg && <ZoomImage q={q} progress={zoomProgress} revealed={room.status === 'revealed'} maxH="35vh" />}
+      {q.type === 'zoom' && q.imgUrl && q.showImg && !isZoomStop(q) && <ZoomImage q={q} progress={zoomProgress} revealed={room.status === 'revealed'} maxH="35vh" />}
       {q.type !== 'zoom' && q.imgUrl && q.showImg && getMediaType(q.imgUrl) === 'image' && <QuizImage src={q.imgUrl} className="w-full h-48 object-contain rounded-xl bg-slate-50 p-2 border border-[#EFE3CC] shadow-sm"/>}
       {q.imgUrl && q.showImg && (getMediaType(q.imgUrl) === 'youtube' || getMediaType(q.imgUrl) === 'audio') && (
          <div className="w-full h-32 bg-slate-800 rounded-xl flex flex-col items-center justify-center text-[#8C7A55] shadow-sm mb-6 border border-slate-700">
@@ -311,7 +316,11 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
 
       {renderJokerArea()}
       
-      {room.status === 'active' && !hasAnswered && !timeIsUp && (
+      {isZoomStop(q) && room.status === 'active' && (
+        <ZoomStopPlayer q={q} room={room} player={player} onAnswer={onAnswer} onStop={sec => onZoomStop && onZoomStop(sec)} />
+      )}
+
+      {room.status === 'active' && !hasAnswered && !timeIsUp && !isZoomStop(q) && (
         <div className="space-y-3 pt-2">
           {q.type === 'multiple' && q.options.map((o,i)=><button key={i} onClick={()=>onAnswer(i)} className="w-full flex items-center gap-4 bg-[#FFFBF3] p-4 rounded-2xl text-left border border-[#E6D6B8] shadow-sm font-medium active:bg-[#F8EFDF] active:scale-[0.98] transition-all"><span className="w-10 h-10 rounded-xl bg-[#14284B] text-[#D4A12A] font-black flex items-center justify-center flex-shrink-0">{'ABCD'[i]}</span><span className="flex-1">{o}</span></button>)}
           
@@ -372,14 +381,14 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
         </div>
       )}
 
-      {room.status === 'active' && !hasAnswered && timeIsUp && (
+      {room.status === 'active' && !hasAnswered && timeIsUp && !isZoomStop(q) && (
         <div className="text-center py-12 bg-[#FFFBF3] rounded-3xl border border-[#E6D6B8] shadow-inner text-red-500 font-bold text-lg flex flex-col items-center gap-2">
            <Clock size={32}/> Zeit abgelaufen!
            <span className="text-sm text-slate-400 mt-2 font-normal">Warte auf Auflösung...</span>
         </div>
       )}
       
-      {hasAnswered && room.status === 'active' && <div className="text-center py-12 bg-[#FFFBF3] rounded-3xl border border-[#E6D6B8] shadow-inner text-[#D4A12A] font-bold text-lg flex flex-col items-center gap-2"><CheckCircle size={32}/> Antwort eingeloggt!</div>}
+      {hasAnswered && room.status === 'active' && !isZoomStop(q) && <div className="text-center py-12 bg-[#FFFBF3] rounded-3xl border border-[#E6D6B8] shadow-inner text-[#D4A12A] font-bold text-lg flex flex-col items-center gap-2"><CheckCircle size={32}/> Antwort eingeloggt!</div>}
       
       {room.status === 'revealed' && isManualGraded(q) && !player.corrected && (
           <div className="py-12 rounded-3xl border-2 text-center bg-slate-50 border-[#E6D6B8] text-slate-400 shadow-inner animate-pulse">

@@ -12,6 +12,8 @@ import { PlayerDashboard } from './PlayerDashboard';
 import { FitStage, SlideCanvas, getItemTheme, getSlideBullets, stageClass, usesBulletReveal } from '../components/Slides';
 import { NumberLine } from '../components/NumberLine';
 import { describeGeoScoring, getGeoPoints } from '../lib/geoScoring';
+import { isZoomStop } from '../lib/zoomStop';
+import { ZoomStopLive, ZoomStopReveal } from '../components/ZoomStop';
 import { SwarmReveal } from '../components/Swarm';
 import { applySwarmDelta, computeSwarmResult, getSwarmVoters, resolveSwarmKey } from '../lib/swarm';
 import { RegattaHostView } from '../components/Regatta';
@@ -295,7 +297,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
                 <button onClick={toggleSimulator} onMouseDown={e => e.stopPropagation()} className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-red-400 cursor-pointer"><XCircle size={16}/></button>
             </div>
             <div className="flex-1 overflow-y-auto bg-[#F4E9D4] p-4 relative custom-scrollbar">
-                <PlayerDashboard room={room} player={demoPlayer} players={players} 
+                <PlayerDashboard room={room} player={demoPlayer} players={players} onZoomStop={async sec => { await updateDoc(doc(db, 'players', demoPlayer.id), { [`zoomStops.${room.currentQuestionIndex}`]: sec }); }} 
                    onAnswer={async v => { 
                        await updateDoc(doc(db, 'players', demoPlayer.id), { 
                            currentAnswer: v, 
@@ -608,7 +610,11 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
                  <audio controls className="w-full max-w-lg"><source src={q.imgUrl} type="audio/mpeg" />Dein Browser unterstützt kein Audio.</audio>
               </div>
             )}
-            {q.type === 'zoom' && q.imgUrl && (
+            {isZoomStop(q) && room.status === 'active' && <ZoomStopLive q={q} room={room} players={players} />}
+            {isZoomStop(q) && room.status === 'revealed' && q.imgUrl && (
+              <div className="mb-8"><ZoomStopReveal q={q} room={room} players={players} isBeamer={isBeamer} onCorrect={onCorrect} /></div>
+            )}
+            {q.type === 'zoom' && !isZoomStop(q) && q.imgUrl && (
               <div className="mb-8"><ZoomImage q={q} progress={zoomProgress} revealed={room.status === 'revealed'} maxH="50vh" /></div>
             )}
             {q.type !== 'zoom' && q.imgUrl && getMediaType(q.imgUrl) === 'image' && (
@@ -689,7 +695,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
                     return (
                       <div key={p.id} className={`p-4 rounded-xl border-2 ${c === n ? 'bg-emerald-50 border-emerald-500' : 'bg-slate-50 border-[#E6D6B8]'}`}>
                         <div className="font-bold text-[#14284B] flex justify-between"><span className="flex items-center gap-2"><TeamAvatar style={getPlayerStyle(p, players)} size="xs" />{p.name} {p.team && <span className="text-xs text-slate-400 font-normal">({p.team})</span>}</span>{usedJokerAt(p, room.currentQuestionIndex) && <span>🌟</span>}</div>
-                        <div className="text-sm mt-1 flex justify-between"><span>{c}/{n} richtig</span><span className="font-bold text-emerald-600">{p.currentAwardedPoints > 0 ? `+${p.currentAwardedPoints}` : ''}</span></div>
+                        <div className="text-sm mt-1 flex justify-between"><span>{c}/{n} richtig</span><span className="font-bold text-emerald-600">{p.currentAwardedPoints > 0 ? `+${fmtPts(p.currentAwardedPoints)}` : ''}</span></div>
                       </div>
                     );
                   })}
@@ -778,7 +784,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
               </div>
             )}
 
-            {room.status === 'revealed' && q.type !== 'buzzer' && q.type !== 'geo' && q.type !== 'order' && q.type !== 'swarm' && !(q.type === 'multiple' && q.showOptionsOnBeamer !== false) && (
+            {room.status === 'revealed' && q.type !== 'buzzer' && q.type !== 'geo' && q.type !== 'order' && q.type !== 'swarm' && !isZoomStop(q) && !(q.type === 'multiple' && q.showOptionsOnBeamer !== false) && (
               <div className="bg-emerald-50 border border-emerald-500/50 p-8 rounded-2xl mb-6 mt-auto">
                 <p className="text-emerald-500 font-bold uppercase tracking-widest mb-2">Korrekte Lösung</p>
                 <p className="text-4xl font-bold">
@@ -829,7 +835,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
                 onMerge={!isBeamer ? swarmMerge : null} onSplit={!isBeamer ? swarmSplit : null} />
             )}
             
-            {room.status === 'revealed' && !geoPinsStage && isManualGraded(q) && <div className="space-y-4 mt-8 border-t border-[#E6D6B8] pt-8">
+            {room.status === 'revealed' && !geoPinsStage && isManualGraded(q) && !isZoomStop(q) && <div className="space-y-4 mt-8 border-t border-[#E6D6B8] pt-8">
               <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
                 <h3 className="text-xl font-bold text-slate-600">{q.type === 'geo' ? '📏 Wer war am nächsten dran?' : 'Antworten bewerten'}</h3>
                 {q.type === 'geo' && !isBeamer && (

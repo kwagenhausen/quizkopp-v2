@@ -67,7 +67,9 @@ export const estimateItemSeconds = (q, timing) => {
       return n * (Number(q.timer) > 0 ? Number(q.timer) : 20) + p.overhead + teams * p.perTeam + noteSec;
     }
     default: {
-      const answer = Number(q.timer) > 0 ? Number(q.timer) + 5 : (ANSWER_SEC[t] || 45);
+      const answer = t === 'zoom' && q.zoomMode === 'stop'
+        ? (Number(q.zoomSeconds) || 30) * 0.7 + (Number(q.zoomAnswerSeconds) || 10) + 8 // Stopp-Zoom: im Schnitt wird vor Ende gestoppt + Auflösungs-Animation
+        : Number(q.timer) > 0 ? Number(q.timer) + 5 : (ANSWER_SEC[t] || 45);
       const grading = MANUAL.includes(t) ? teams * p.perTeam : 0;
       return answer + p.overhead + grading + noteSec;
     }

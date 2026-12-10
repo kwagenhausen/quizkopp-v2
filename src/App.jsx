@@ -3,12 +3,13 @@ import { onAuthStateChanged, signInAnonymously, signInWithEmailAndPassword, sign
 import { collection, deleteDoc, doc, getDoc, getDocs, increment, onSnapshot, query, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 import { LogOut, Maximize, Mic, Trophy, Volume2, VolumeX } from 'lucide-react';
 import { auth, db } from './firebase';
-import { TEAM_STYLES, cleanupOldData, deleteRoomWithPlayers, generateRoomCode, getOrderPoints, getSortedTeams, getTeamId, getTeamStyleIndex, getJokerScope, getRoundIdx, isInfoItem, toggleFullscreen, usedJokerAt } from './lib/helpers';
+import { TEAM_STYLES, cleanupOldData, deleteRoomWithPlayers, generateRoomCode, getOrderPoints, getSortedTeams, getTeamId, getTeamStyleIndex, getJokerScope, getRoundIdx, isAnswerCorrect, isInfoItem, toggleFullscreen, usedJokerAt } from './lib/helpers';
 import { Sound } from './lib/sound';
 import { applySwarmDelta, computeSwarmResult } from './lib/swarm';
 import { JoinCodeBadge, ScoreAdjustModal } from './components/ScoreAdjust';
 import { MaybeBeamerFit } from './components/BeamerFit';
 import { buildRun, logElapsedFields } from './lib/timing';
+import { getStopSec, getZoomPoints, isZoomStop } from './lib/zoomStop';
 import { AdminLogin, AdminPanel, Library, LoginView } from './views/AdminViews';
 import { HostSetup } from './views/Editor';
 import { HostDashboard } from './views/HostDashboard';
@@ -337,6 +338,18 @@ export default function App() {
       for (const p of players) batch.update(doc(db, 'players', p.id), { wasCorrect: (teamPoints[getTeamId(p)] || 0) > 0 });
     } else if (q.type === 'geo') {
       for (const p of players) batch.update(doc(db, 'players', p.id), { wasCorrect: false });
+    } else if (isZoomStop(q)) {
+      // Bild-Zoom (Stopp): richtige Antwort → Punkte nach Stopp-Zeit; du kannst danach noch einzeln korrigieren
+      const idx = activeRoom.currentQuestionIndex;
+      for (const p of players) {
+        const ans = p.currentAnswer;
+        const ok = ans && ans !== '–' && isAnswerCorrect(ans, q.correctValue || '');
+        const base = ok ? getZoomPoints(q, getStopSec(p, idx)) : 0;
+        const pts = base * (usedJokerAt(p, idx) ? 2 : 1);
+        const old = p.awarded?.[idx];
+        const scoreNow = (p.score || 0) - (old !== undefined ? old : 0) + pts;
+        batch.update(doc(db, 'players', p.id), { score: scoreNow, wasCorrect: pts > 0, corrected: true, currentAwardedPoints: pts, [`awarded.${idx}`]: pts });
+      }
     } else if (q.type === 'order') {
       for (const p of players) {
         const ans = Array.isArray(p.currentAnswer) ? p.currentAnswer : null;
@@ -482,7 +495,9 @@ export default function App() {
             }
         }} onPrev={goPrev} soundOn={soundOn && !(role === 'host' && moderatorMode)} moderatorMode={moderatorMode} onCorrect={manualCorrect} onBuzzerCorrect={handleBuzzerHost} onBuzzerWrongContinue={handleBuzzerWrongContinue} db={db}/></MaybeBeamerFit>}
 
-        {role === 'player' && activeRoom && <PlayerDashboard room={activeRoom} player={myProfile} players={players} onAnswer={async v => {
+        {role === 'player' && activeRoom && <PlayerDashboard room={activeRoom} player={myProfile} players={players} onZoomStop={async sec => {
+            await updateDoc(doc(db, 'players', user.uid), { [`zoomStops.${activeRoom.currentQuestionIndex}`]: sec });
+        }} onAnswer={async v => {
             await updateDoc(doc(db,'players',user.uid),{
                 currentAnswer:v,
                 [`answers.${activeRoom.currentQuestionIndex}`]:v,

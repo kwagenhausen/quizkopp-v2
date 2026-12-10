@@ -315,7 +315,7 @@ export const useZoomProgress = (room, q) => {
   return noTimer ? local : 1 - (room.timeLeft || 0) / q.timer;
 };
 
-export const ZoomImage = ({ q, progress = 0, revealed = false, maxH = '55vh', showBadge = true }) => {
+export const ZoomImage = ({ q, progress = 0, revealed = false, maxH = '55vh', showBadge = true, tickMs = 1050, revealMs = 1600 }) => {
   const src = useResolvedImage(q.imgUrl);
   const scale = getZoomScale(q, progress, revealed);
   return (
@@ -323,7 +323,7 @@ export const ZoomImage = ({ q, progress = 0, revealed = false, maxH = '55vh', sh
       <div className="relative overflow-hidden rounded-2xl inline-block bg-slate-900 shadow-lg max-w-full">
         {src ? (
           <img src={src} alt="" className="block max-w-full select-none" draggable={false}
-            style={{ maxHeight: maxH, transform: `scale(${scale})`, transformOrigin: `${q.zoomX ?? 50}% ${q.zoomY ?? 50}%`, transition: revealed ? 'transform 1.6s cubic-bezier(.2,.8,.2,1)' : 'transform 1.05s linear' }} />
+            style={{ maxHeight: maxH, transform: `scale(${scale})`, transformOrigin: `${q.zoomX ?? 50}% ${q.zoomY ?? 50}%`, transition: revealed ? `transform ${revealMs}ms cubic-bezier(.2,.8,.2,1)` : `transform ${tickMs}ms linear` }} />
         ) : (
           <div className="w-80 h-48 flex items-center justify-center text-slate-500 animate-pulse">Bild lädt …</div>
         )}

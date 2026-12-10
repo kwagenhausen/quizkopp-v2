@@ -12,6 +12,7 @@ import { SLIDE_LAYOUTS, SLIDE_THEMES, getItemTheme, getSlideLayout } from '../co
 import { QUEST_BONUS_MODES, getQuestBonusMode, makeRiddle, makeStage } from '../components/Quest';
 import { SWARM_SCORING } from '../lib/swarm';
 import { GEO_MODES, getGeoMode, getGeoRankPoints, getGeoTiers, getGeoTopPoints } from '../lib/geoScoring';
+import { getZoomAnswerSeconds, getZoomMode, getZoomSeconds, getZoomTiers } from '../lib/zoomStop';
 import { RIDDLE_TYPES, getRiddleKind, isRiddlePlayable, makeGrid } from '../lib/puzzles';
 import { GridEditor } from '../components/Puzzles';
 import { TimingModal, timingStatus } from '../components/TimingPanel';
@@ -776,6 +777,7 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
                 <select className="w-full bg-slate-50 p-3 rounded-xl border border-[#E6D6B8] text-[#14284B] font-medium" value={q.orderScoring || 'all'} onChange={e => updateItem(q._key, { orderScoring: e.target.value })}>
                   <option value="all">1 Punkt – nur für die komplett richtige Reihenfolge</option>
                   <option value="each">1 Punkt pro richtig platziertem Eintrag</option>
+                  <option value="half">½ Punkt pro richtig platziertem Eintrag</option>
                 </select>
               </div>
             </div>
@@ -786,6 +788,42 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
             <div className="space-y-4">
               {!q.imgUrl && <p className="text-sm text-slate-500 bg-[#F8EFDF] rounded-xl p-4">🔍 Füge oben ein Bild ein (Strg+V, hineinziehen oder hochladen). Danach wählst du hier, wohin gezoomt wird.</p>}
               <ZoomFocusPicker q={q} onChange={patch => updateItem(q._key, patch)} />
+              <div>
+                <FieldLabel>Ablauf</FieldLabel>
+                <div className="grid sm:grid-cols-2 gap-2">
+                  {[['stop', '✋ Stopp-Modus', 'Der Zoom läuft auf den Handys. Wer es erkennt, drückt Stopp und hat dann Zeit für die Antwort – je früher, desto mehr Punkte. Auf dem Beamer zoomt das Bild erst bei der Auflösung heraus.'], ['classic', '📺 Klassisch', 'Der Zoom läuft auf dem Beamer im Takt des Timers, die Teams tippen die Antwort, du bewertest.']].map(([m, l, h]) => (
+                    <button key={m} onClick={() => updateItem(q._key, m === 'stop' ? { zoomMode: 'stop', timer: 0 } : { zoomMode: 'classic', timer: q.timer > 0 ? q.timer : 30 })} className={`text-left p-3 rounded-xl border-2 ${getZoomMode(q) === m ? 'border-[#D4A12A] bg-amber-50' : 'border-[#E6D6B8] bg-white'}`}>
+                      <div className="font-bold text-[#14284B]">{l}</div><div className="text-xs text-slate-500">{h}</div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {getZoomMode(q) === 'stop' && (
+                <div className="bg-amber-50/50 border border-[#E6D6B8] rounded-2xl p-4 space-y-3">
+                  <div className="flex flex-wrap gap-4 text-sm">
+                    <label className="flex items-center gap-2 font-semibold text-[#14284B]">⏱ Zoom-Dauer <input type="number" min="10" max="120" className="w-20 bg-white p-1.5 rounded-lg border border-[#E6D6B8] text-center font-bold" value={getZoomSeconds(q)} onChange={e => updateItem(q._key, { zoomSeconds: Math.min(120, Math.max(10, parseInt(e.target.value) || 30)) })} /> s</label>
+                    <label className="flex items-center gap-2 font-semibold text-[#14284B]">✍️ Antwortzeit nach Stopp <input type="number" min="5" max="60" className="w-20 bg-white p-1.5 rounded-lg border border-[#E6D6B8] text-center font-bold" value={getZoomAnswerSeconds(q)} onChange={e => updateItem(q._key, { zoomAnswerSeconds: Math.min(60, Math.max(5, parseInt(e.target.value) || 10)) })} /> s</label>
+                  </div>
+                  <div>
+                    <div className="text-xs font-bold text-slate-500 mb-1">🏆 Punkte bei richtiger Antwort – je nachdem, wann gestoppt wurde</div>
+                    {getZoomTiers(q).map((t, ti, all) => (
+                      <div key={ti} className="flex items-center gap-2 text-sm mb-1.5">
+                        <span className="text-slate-500 w-20">Stopp bis</span>
+                        <input type="number" min="0" step="0.5" className="w-20 bg-white p-1.5 rounded-lg border border-[#E6D6B8] text-center font-bold" value={t.sec} onChange={e => updateItem(q._key, { zoomTiers: all.map((x, xi) => xi === ti ? { ...x, sec: Math.max(0, parseFloat(String(e.target.value).replace(',', '.')) || 0) } : x) })} />
+                        <span className="text-slate-500">s →</span>
+                        <input type="number" min="0" max="20" step="0.5" className="w-16 bg-white p-1.5 rounded-lg border border-[#E6D6B8] text-center font-bold" value={t.points} onChange={e => updateItem(q._key, { zoomTiers: all.map((x, xi) => xi === ti ? { ...x, points: Math.max(0, parseFloat(String(e.target.value).replace(',', '.')) || 0) } : x) })} />
+                        <span className="text-slate-500">Punkte</span>
+                        {all.length > 1 && <button onClick={() => updateItem(q._key, { zoomTiers: all.filter((_, xi) => xi !== ti) })} className="text-slate-300 hover:text-red-500 px-1">✕</button>}
+                      </div>
+                    ))}
+                    <div className="flex flex-wrap items-center gap-3 text-sm mt-2">
+                      {getZoomTiers(q).length < 6 && <button onClick={() => { const all = getZoomTiers(q); const last = all[all.length - 1]; updateItem(q._key, { zoomTiers: [...all, { sec: Math.min(getZoomSeconds(q), (last?.sec || 5) + 5), points: Math.max(0.5, (last?.points || 1) - 0.5) }] }); }} className="text-xs font-bold text-[#14284B]">＋ Stufe</button>}
+                      <label className="flex items-center gap-2 text-slate-500">danach <input type="number" min="0" max="20" step="0.5" className="w-16 bg-white p-1.5 rounded-lg border border-[#E6D6B8] text-center font-bold" value={q.zoomLatePoints || 0} onChange={e => updateItem(q._key, { zoomLatePoints: Math.max(0, parseFloat(String(e.target.value).replace(',', '.')) || 0) })} /> Punkte</label>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-2">Die App wertet automatisch (Tippfehler werden toleriert, alternative Lösungen mit „|“ trennen). Bei der Auflösung kannst du jede Antwort noch per ✓/✗ korrigieren.</p>
+                  </div>
+                </div>
+              )}
               <div className="grid sm:grid-cols-2 gap-4">
                 <div>
                   <FieldLabel>Start-Zoom</FieldLabel>
@@ -796,7 +834,7 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
                     <option value={16}>16× – sehr schwer</option>
                   </select>
                 </div>
-                <div className="text-xs text-slate-500 bg-slate-50 rounded-xl p-3 self-end">
+                <div className={`text-xs text-slate-500 bg-slate-50 rounded-xl p-3 self-end ${getZoomMode(q) === 'stop' ? 'hidden' : ''}`}>
                   ⏱ Der Zoom läuft im Takt des Timers ({q.timer > 0 ? `${q.timer}s` : `${ZOOM_DEFAULT_SECONDS}s ohne Timer`}) – einstellbar unter „Mehr Optionen“. Das ganze Bild erscheint bei der Auflösung. Antworten wie bei Freitext, du bewertest.
                 </div>
               </div>

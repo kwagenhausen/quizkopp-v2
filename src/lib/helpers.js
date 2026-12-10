@@ -245,7 +245,9 @@ export const countOrderCorrect = (q, answer) => Array.isArray(answer) ? answer.f
 export const getOrderPoints = (q, answer) => {
   const n = getOrderItems(q).length;
   const c = countOrderCorrect(q, answer);
-  return q?.orderScoring === 'each' ? c : (n > 0 && c === n ? 1 : 0);
+  if (q?.orderScoring === 'each') return c;
+  if (q?.orderScoring === 'half') return c / 2; // ½ Punkt pro richtig platziertem Eintrag
+  return n > 0 && c === n ? 1 : 0;
 };
 
 // --- BILD-ZOOM ---
