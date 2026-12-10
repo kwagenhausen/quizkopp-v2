@@ -47,6 +47,7 @@ export const createItem = (type) => {
 // Sorgt dafür, dass beim Typwechsel alle nötigen Felder da sind
 export const applyTypeDefaults = (q, type) => {
   const n = { ...q, type };
+  if (type === 'round' && n.jokerRound === undefined) n.jokerRound = true; // neue Runden: Joker erlaubt
   if (type === 'step' && !(n.steps && n.steps.length)) n.steps = [{ text: '', points: 5 }, { text: '', points: 3 }, { text: '', points: 1 }];
   if (type === 'geo') {
     n.targetLat = n.targetLat ?? DEFAULT_GEO.lat;

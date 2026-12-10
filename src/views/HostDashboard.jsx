@@ -4,7 +4,7 @@ import { Bell, CheckCircle, ChevronLeft, ChevronRight, Clock, Download, Maximize
 import { GeoMap, MapErrorBoundary } from '../components/GeoMap';
 import { AnimatedRanking, Confetti, LifeRingTimer, Podium, QuizImage, RegattaRanking, ScaledStage, TeamAvatar, TextSlide, ZoomImage, useZoomProgress } from '../components/ui';
 import { db } from '../firebase';
-import { TEAM_STYLES, calculateDistance, countOrderCorrect, downloadCSV, fmtPts, getMediaType, getOrderItems, getOrderShuffle, getPlayerStyle, getPodiumGroups, getPodiumSize, getQuestionNumber, getQuestionTotal, getRoundNumber, getSolutionText, getSortedTeams, getTeamId, getYouTubeEmbedUrl, isGameItem, isInfoItem, isManualGraded, isSlideLike, toggleFullscreen } from '../lib/helpers';
+import { TEAM_STYLES, calculateDistance, countOrderCorrect, downloadCSV, fmtPts, getMediaType, getOrderItems, getOrderShuffle, getPlayerStyle, getPodiumGroups, getPodiumSize, getQuestionNumber, getQuestionTotal, getRoundNumber, getSolutionText, getSortedTeams, getTeamId, getYouTubeEmbedUrl, isGameItem, isInfoItem, isManualGraded, isSlideLike, toggleFullscreen, getJokerScope, getRoundIdx, getRoundRanking, jokerUsedInScope, usedJokerAt } from '../lib/helpers';
 import { preloadImages } from '../lib/images';
 import { getItemTitle, getTypeInfo } from '../lib/questionTypes';
 import { Sound } from '../lib/sound';
@@ -248,7 +248,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
             {Object.values(teams).sort((a,b) => b.isWinner ? 1 : -1).map(t => {
                 const teamAvg = t.sum / t.count;
                 const isBullseye = Math.abs(teamAvg - target) < 0.0001;
-                const teamUsedJoker = t.members.some(m => m.jokerQuestion === room.currentQuestionIndex);
+                const teamUsedJoker = t.members.some(m => usedJokerAt(m, room.currentQuestionIndex));
 
                 return (
                   <div key={t.name} className={`p-6 rounded-3xl border-2 ${t.isWinner ? (isBullseye ? 'bg-purple-50 border-purple-500 shadow-lg scale-[1.02] transition-transform' : 'bg-emerald-50 border-emerald-500 shadow-lg scale-[1.02] transition-transform') : 'bg-[#FFFBF3] border-[#E6D6B8] shadow-sm'}`}>
@@ -304,7 +304,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
                        }); 
                    }}
                    onBuzz={async (rt) => { if(!room.buzzerWinner && !(room.buzzerLockedOut || []).includes(demoPlayer.id)) { await updateDoc(doc(db,'rooms',room.id),{buzzerWinner: demoPlayer.id, buzzerWinnerName: demoPlayer.name, buzzerReaction: rt}); } }}
-                   onUseJoker={async () => { if(window.confirm("Bist du sicher? Der Joker kann nur EINMAL pro Quiz eingesetzt werden!")) { await updateDoc(doc(db, 'players', demoPlayer.id), { jokerUsed: true, jokerQuestion: room.currentQuestionIndex }); } }}
+                   onUseJoker={async (scope) => { await updateDoc(doc(db, 'players', demoPlayer.id), { jokerUsed: true, jokerQuestion: room.currentQuestionIndex, [`jokers.${scope || 'quiz'}`]: room.currentQuestionIndex }); }}
                 />
             </div>
         </div>
@@ -552,19 +552,29 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
       };
   }).filter(Boolean);
 
+  // Rangliste rechts: Gesamt, nur aktuelle Runde oder (auf dem Beamer) ausgeblendet
+  const sidebarMode = room.sidebarMode || 'total';
+  const hideSidebar = isBeamer && sidebarMode === 'hidden';
+  const roundRanking = sidebarMode === 'round' ? getRoundRanking(sortedTeams, room) : null;
+  const rankingRows = roundRanking ? roundRanking.rows : sortedTeams;
+  const setSidebarMode = (m) => updateDoc(doc(db, 'rooms', room.id), { sidebarMode: m });
+
   return (
     <>
       <div className="grid lg:grid-cols-4 gap-8 h-full">
-        <div className="lg:col-span-3 space-y-6 flex flex-col h-full text-[#14284B]">
+        <div className={`${hideSidebar ? 'lg:col-span-4' : 'lg:col-span-3'} space-y-6 flex flex-col h-full text-[#14284B]`}>
           <div className={`${stageClass(getItemTheme(q))} bg-[#FFFBF3] p-8 md:p-12 rounded-3xl border border-[#E6D6B8] shadow-2xl relative flex-grow flex flex-col overflow-hidden`}>
             <div className="flex justify-between items-center mb-8">
                <div className="flex flex-wrap items-center gap-3">
                  <span className="text-lg font-bold text-slate-400 uppercase tracking-widest bg-slate-50 px-4 py-2 rounded-full border border-[#EFE3CC]">Frage {getQuestionNumber(room.questions, room.currentQuestionIndex)}/{getQuestionTotal(room.questions)}</span>
-                 {room.allowJokers && (
-                   <span className="text-sm font-bold text-amber-600 uppercase tracking-widest bg-amber-50 px-4 py-2 rounded-full border border-amber-200 shadow-sm">
-                     🌟 {room.questions.slice(room.currentQuestionIndex).filter(qu => qu.isJoker).length} Joker-Fragen übrig
-                   </span>
-                 )}
+                 {getJokerScope(room, room.currentQuestionIndex) && (() => {
+                   const n = players.filter(p => usedJokerAt(p, room.currentQuestionIndex)).length;
+                   return (
+                     <span className="text-sm font-bold text-amber-600 uppercase tracking-widest bg-amber-50 px-4 py-2 rounded-full border border-amber-200 shadow-sm">
+                       🌟 Joker-{getJokerScope(room, room.currentQuestionIndex) === 'quiz' ? 'Frage' : 'Runde'}{n ? ` · ${n} × gesetzt` : ''}
+                     </span>
+                   );
+                 })()}
                </div>
                <div className="flex gap-3 ml-auto">
                  {room.status === 'active' && q.type !== 'buzzer' && players.length > 0 && (() => {
@@ -636,7 +646,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
                     <div key={idx} className="bg-[#F8EFDF] border-2 border-[#DCC7A0] p-6 rounded-2xl shadow-sm transition-all animate-[pulse_0.5s_ease-out]">
                         <span className="font-black text-[#14284B] text-xl mr-3">Hinweis {idx + 1}:</span>
                         <span className="text-2xl text-[#0E1D38] font-medium">{s.text}</span>
-                        <span className="float-right bg-[#E6D6B8] text-[#0E1D38] text-sm px-3 py-1 rounded-lg font-bold shadow-sm">{s.points} Punkte</span>
+                        <span className="float-right text-base px-3 py-1 rounded-lg font-black shadow-sm whitespace-nowrap" style={{ background: '#D4A12A', color: '#14284B' }}>{s.points} Punkte</span>
                     </div>
                 ))}
 
@@ -678,7 +688,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
                     const c = countOrderCorrect(q, p.currentAnswer);
                     return (
                       <div key={p.id} className={`p-4 rounded-xl border-2 ${c === n ? 'bg-emerald-50 border-emerald-500' : 'bg-slate-50 border-[#E6D6B8]'}`}>
-                        <div className="font-bold text-[#14284B] flex justify-between"><span className="flex items-center gap-2"><TeamAvatar style={getPlayerStyle(p, players)} size="xs" />{p.name} {p.team && <span className="text-xs text-slate-400 font-normal">({p.team})</span>}</span>{p.jokerQuestion === room.currentQuestionIndex && <span>🌟</span>}</div>
+                        <div className="font-bold text-[#14284B] flex justify-between"><span className="flex items-center gap-2"><TeamAvatar style={getPlayerStyle(p, players)} size="xs" />{p.name} {p.team && <span className="text-xs text-slate-400 font-normal">({p.team})</span>}</span>{usedJokerAt(p, room.currentQuestionIndex) && <span>🌟</span>}</div>
                         <div className="text-sm mt-1 flex justify-between"><span>{c}/{n} richtig</span><span className="font-bold text-emerald-600">{p.currentAwardedPoints > 0 ? `+${p.currentAwardedPoints}` : ''}</span></div>
                       </div>
                     );
@@ -781,7 +791,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
                 <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mt-8 border-t border-[#E6D6B8] pt-8">
                     <div className="col-span-full"><h3 className="text-xl font-bold text-slate-600 mb-2">Wer hat was getippt?</h3></div>
                     {players.filter(p => p.currentAnswer !== null && p.currentAnswer !== undefined && p.currentAnswer !== "").map(p => {
-                        const pUsedJoker = p.jokerQuestion === room.currentQuestionIndex;
+                        const pUsedJoker = usedJokerAt(p, room.currentQuestionIndex);
                         return (
                           <div key={p.id} className={`p-4 rounded-xl border-2 relative ${p.wasCorrect ? 'bg-emerald-50 border-emerald-500' : 'bg-slate-50 border-[#E6D6B8]'}`}>
                               <div className="font-bold text-[#14284B] flex justify-between items-center">
@@ -829,7 +839,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
                 )}
               </div>
               {geoSortedPlayers.map((p, pIdx) => {
-                const pUsedJoker = p.jokerQuestion === room.currentQuestionIndex;
+                const pUsedJoker = usedJokerAt(p, room.currentQuestionIndex);
                 const mult = pUsedJoker ? 2 : 1;
                 
                 const hasStepData = q.type === 'step' && p.stepLockedIn !== undefined && p.stepLockedIn !== null;
@@ -927,12 +937,23 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
           )}
         </div>
         
-        <div className="h-fit sticky top-24 space-y-6">
+        {!hideSidebar && <div className="h-fit sticky top-24 space-y-6">
         {presenter && <RegiePanel q={q} nextQ={nextQ} room={room} />}
-        <div className="bg-[#FFFBF3] p-8 rounded-3xl border border-[#E6D6B8] shadow-xl">
-          <h3 className="text-2xl font-bold mb-8 uppercase tracking-widest text-slate-300">Team Ranking</h3>
+        <div className={`bg-[#FFFBF3] p-8 rounded-3xl border border-[#E6D6B8] shadow-xl ${!isBeamer && sidebarMode === 'hidden' ? 'opacity-60' : ''}`}>
+          {!isBeamer && (
+            <div className="mb-5">
+              <div className="text-[11px] font-black tracking-widest text-slate-400 mb-1.5">AUF DEM BEAMER</div>
+              <div className="grid grid-cols-3 gap-1 bg-slate-100 rounded-xl p-1">
+                {[['total', 'Gesamt'], ['round', 'Runde'], ['hidden', 'Aus']].map(([m, l]) => (
+                  <button key={m} onClick={() => setSidebarMode(m)} className={`py-1.5 rounded-lg text-xs font-bold transition-colors ${sidebarMode === m ? 'bg-[#14284B] text-[#F4E9D4]' : 'text-slate-500 hover:bg-white'}`}>{l}</button>
+                ))}
+              </div>
+              {sidebarMode === 'hidden' && <div className="text-[11px] text-slate-400 mt-1.5">Nur du siehst den Stand – auf dem Beamer ist die Rangliste ausgeblendet.</div>}
+            </div>
+          )}
+          <h3 className="text-2xl font-bold mb-8 uppercase tracking-widest text-slate-300">{roundRanking ? <>Diese Runde<span className="block text-sm normal-case tracking-normal font-semibold text-slate-400 truncate">{roundRanking.title}</span></> : 'Team Ranking'}</h3>
           <div className="space-y-4">
-              {sortedTeams.map((t, index) => (
+              {rankingRows.map((t, index) => (
                 <div key={t.name} className="bg-slate-50 rounded-xl border border-[#EFE3CC] shadow-sm overflow-hidden" style={{ borderLeft: `6px solid ${t.style.color}` }}>
                   <div className="flex justify-between items-center p-4 bg-[#F8EFDF]/50">
                     <span className="font-bold flex items-center gap-3 text-[#14284B] min-w-0">
@@ -948,7 +969,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
                     <div className="px-4 py-2 bg-[#FFFBF3] space-y-2 border-t border-[#EFE3CC]">
                       {t.players.map(p => {
                         const isReadyOrCorrect = room.status === 'revealed' ? p.wasCorrect === true : ((p.currentAnswer !== null && p.currentAnswer !== undefined && p.currentAnswer !== "") || p.id === room.buzzerWinner);
-                        const isJokerActiveNow = p.jokerQuestion === room.currentQuestionIndex;
+                        const isJokerActiveNow = usedJokerAt(p, room.currentQuestionIndex);
                         
                         return (
                           <div key={p.id} className="flex justify-between text-sm items-center">
@@ -956,7 +977,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
                             <div className="flex items-center gap-3">
                               {isJokerActiveNow && <span className="text-amber-500 text-sm animate-pulse" title="Joker aktiv!">🌟</span>}
                               {isReadyOrCorrect ? <CheckCircle size={14} className="text-emerald-500"/> : <div className="w-2 h-2 rounded-full bg-slate-200 animate-pulse mt-1"/>}
-                              <span className="font-mono text-xs text-slate-400 w-6 text-right">{p.score}</span>
+                              {!roundRanking && <span className="font-mono text-xs text-slate-400 w-6 text-right">{p.score}</span>}
                             </div>
                           </div>
                         );
@@ -967,7 +988,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
               ))}
           </div>
         </div>
-        </div>
+        </div>}
       </div>
 
       {!isBeamer && renderSimulatorAndButton()}

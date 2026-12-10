@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, ChevronLeft, Clock, Copy, Download, FolderOpen, Ima
 import { GeoMap, MAP_STYLES, MAP_VIEWS, MapErrorBoundary } from '../components/GeoMap';
 import { FieldLabel, ImageInput, Modal, QuizImage, Toggle, TypePicker, ZoomFocusPicker } from '../components/ui';
 import { db } from '../firebase';
-import { ZOOM_DEFAULT_SECONDS, getMediaType, getQuestionNumber, getQuestionTotal, getRoundNumber, getSlideTemplate, isGameItem, isInfoItem, isSlideLike } from '../lib/helpers';
+import { ZOOM_DEFAULT_SECONDS, getMediaType, getQuestionNumber, getQuestionTotal, getRoundNumber, getSlideTemplate, getJokerScope, isGameItem, isInfoItem, isSlideLike, usesRoundJokers } from '../lib/helpers';
 import { uploadQuizImage } from '../lib/images';
 import { DEFAULT_GEO, QUESTION_TYPES, applyTypeDefaults, createItem, getItemTitle, getTypeInfo, getWarnings, makeKey, withKey } from '../lib/questionTypes';
 import { EditorPreview } from './EditorPreview';
@@ -18,11 +18,22 @@ import { TimingModal, timingStatus } from '../components/TimingPanel';
 import { estimateItemSeconds, estimateQuiz, fmtDuration, fmtItem, getTiming, lastRun } from '../lib/timing';
 import { QuestImportModal, QuestPromptModal, QuestReviseModal } from '../components/QuestAI';
 
+// Alte Quizze (Joker pro Quiz bei markierten Fragen) auf Joker pro Runde umstellen
+const migrateJokers = (items, allowJokers) => {
+  if (usesRoundJokers(items) || !items.some(x => x.type === 'round')) return items;
+  return items.map((x, i) => {
+    if (x.type !== 'round') return x;
+    let end = items.findIndex((y, j) => j > i && y.type === 'round'); if (end === -1) end = items.length;
+    return { ...x, jokerRound: !!allowJokers && items.slice(i + 1, end).some(y => y.isJoker) };
+  });
+};
+
 export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
   const [title, setTitle] = useState(initialQuiz ? initialQuiz.title : '');
   const [folder, setFolder] = useState(initialQuiz ? initialQuiz.folder || '' : '');
   const [allowJokers, setAllowJokers] = useState(initialQuiz ? initialQuiz.allowJokers !== false : true);
-  const [qs, setQs] = useState(() => (initialQuiz && initialQuiz.questions && initialQuiz.questions.length ? initialQuiz.questions : [createItem('multiple')]).map(withKey));
+  const [sidebarMode, setSidebarMode] = useState(initialQuiz?.sidebarMode || 'total');
+  const [qs, setQs] = useState(() => migrateJokers((initialQuiz && initialQuiz.questions && initialQuiz.questions.length ? initialQuiz.questions : [createItem('multiple')]).map(withKey), initialQuiz ? initialQuiz.allowJokers !== false : true));
   const [selectedKey, setSelectedKey] = useState(null);
   const [picker, setPicker] = useState(null);        // { mode: 'add' | 'change' }
   const [showSettings, setShowSettings] = useState(false);
@@ -67,9 +78,9 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
 
   // --- Automatisch speichern ---
   const saveNow = async (data) => {
-    const payload = data || { title, folder, allowJokers, qs, timing };
+    const payload = data || { title, folder, allowJokers, qs, timing, sidebarMode };
     if (!payload.title.trim()) { setSaveState('needsTitle'); return false; }
-    const record = { title: payload.title.trim(), folder: payload.folder.trim(), questions: payload.qs, allowJokers: payload.allowJokers, timing: payload.timing || timing };
+    const record = { title: payload.title.trim(), folder: payload.folder.trim(), questions: payload.qs, allowJokers: payload.allowJokers, timing: payload.timing || timing, sidebarMode: payload.sidebarMode || sidebarMode };
     if (JSON.stringify(record).length > 950000) { setSaveState('tooBig'); return false; }
     setSaveState('saving');
     try {
@@ -93,10 +104,10 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
     if (firstRender.current) { firstRender.current = false; return; }
     setSaveState(title.trim() ? 'dirty' : 'needsTitle');
     clearTimeout(saveTimer.current);
-    const snapshot = { title, folder, allowJokers, qs, timing };
+    const snapshot = { title, folder, allowJokers, qs, timing, sidebarMode };
     saveTimer.current = setTimeout(() => saveNow(snapshot), 1200);
     return () => clearTimeout(saveTimer.current);
-  }, [title, folder, allowJokers, qs, timing]);
+  }, [title, folder, allowJokers, qs, timing, sidebarMode]);
 
   const flushSave = async () => {
     clearTimeout(saveTimer.current);
@@ -289,7 +300,7 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
     if (qs.length === 0) return showToast('Füge zuerst mindestens ein Element hinzu.');
     if (allWarnings.length > 0 && !window.confirm(`${allWarnings.length} Element(e) haben noch offene Hinweise (⚠️ in der Liste). Trotzdem starten?`)) return;
     await flushSave();
-    onCreate(qs, allowJokers, { templateId: quizIdRef.current });
+    onCreate(qs, allowJokers, { templateId: quizIdRef.current, sidebarMode });
   };
   const goBack = async () => {
     if (!title.trim() && qs.some(q => (q.q || '').trim() || q.imgUrl) && !window.confirm('Dein Quiz hat noch keinen Titel und wurde deshalb nicht gespeichert. Trotzdem verlassen?')) return;
@@ -318,7 +329,7 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
     const supportsShowAnswers = ['multiple', 'estimation'].includes(q.type);
     const moreBadges = [
       q.timer > 0 && q.type !== 'buzzer' && `⏱ ${q.timer}s`,
-      allowJokers && q.isJoker && '🌟 Joker',
+      q.type === 'round' && q.jokerRound && '🌟 Joker-Runde',
       q.imgUrl && q.showImg && '📱 Medien aufs Handy',
       supportsShowAnswers && q.showAnswers === false && '🙈 Antworten verborgen',
     ].filter(Boolean);
@@ -935,12 +946,19 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
                       <span className="text-xs text-slate-400">Sekunden (0 = ohne Zeitlimit)</span>
                     </div>
                   )}
-                  {allowJokers && <Toggle checked={q.isJoker} onChange={v => updateItem(q._key, { isJoker: v })} label="🌟 Joker bei dieser Frage erlauben" hint="Teams können hier ihre Punkte verdoppeln" />}
+                  {!usesRoundJokers(qs) && allowJokers && <Toggle checked={q.isJoker} onChange={v => updateItem(q._key, { isJoker: v })} label="🌟 Joker bei dieser Frage erlauben" hint="Teams können hier ihre Punkte verdoppeln" />}
                   {q.imgUrl && <Toggle checked={q.showImg} onChange={v => updateItem(q._key, { showImg: v })} label="📱 Bild / Medien auch auf den Handys zeigen" />}
                   {q.type === 'multiple' && <Toggle checked={q.showOptionsOnBeamer !== false} onChange={v => updateItem(q._key, { showOptionsOnBeamer: v })} label="📺 Antwortmöglichkeiten A–D auf dem Beamer zeigen" hint="Bei der Auflösung wird die richtige grün, mit Anzahl der Tipps" />}
                   {supportsShowAnswers && <Toggle checked={q.showAnswers !== false} onChange={v => updateItem(q._key, { showAnswers: v })} label="📺 Antworten der Spieler auf dem Beamer zeigen" />}
                 </div>
               )}
+            </div>
+          )}
+
+          {/* Joker-Runde */}
+          {q.type === 'round' && (
+            <div className={`rounded-xl px-4 py-3 border ${q.jokerRound ? 'bg-amber-50 border-amber-200' : 'bg-slate-50 border-[#EFE3CC]'}`}>
+              <Toggle checked={!!q.jokerRound} onChange={v => updateItem(q._key, { jokerRound: v })} label="🌟 Joker-Runde" hint={q.jokerRound ? 'Jedes Team darf in dieser Runde bei einer Frage seiner Wahl einen Joker setzen – die Punkte zählen doppelt. Games zählen nicht.' : 'Jokerfreie Runde – die Teams sehen keinen Joker-Hinweis.'} />
             </div>
           )}
 
@@ -1070,7 +1088,7 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
                         <span>{isInfoItem(q) ? info.label : `Frage ${getQuestionNumber(qs, i)} · ${info.label}`}</span>
                         <span className={Number(q.estMinutes) > 0 ? 'text-[#B98A1C] font-semibold' : ''} title={Number(q.estMinutes) > 0 ? 'Eigene Dauer' : 'Geschätzte Dauer'}>· {q.type === 'round' ? `Runde ≈ ${fmtDuration(estimateQuiz(qs, timingFull).rounds.find(r => r.from === i)?.sec || 0, true)}` : `~${fmtItem(estimateItemSeconds(q, timingFull))}`}</span>
                         {lastItems[q._key] && q.type !== 'round' && <span className="text-emerald-700" title="So lange hat es beim letzten Quizabend gedauert">· zuletzt {fmtItem(lastItems[q._key])}</span>}
-                        {allowJokers && q.isJoker && <span>🌟</span>}
+                        {getJokerScope({ questions: qs, allowJokers }, i) && <span title="Joker möglich">🌟</span>}
                       </div>
                     </div>
                     {warn && <span className="text-amber-500 text-sm" title={getWarnings(q).join('\n')}>⚠️</span>}
@@ -1149,8 +1167,26 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
         <Modal title="⚙️ Quiz-Einstellungen" onClose={() => setShowSettings(false)}>
           <div className="space-y-6">
             <div>
-              <Toggle checked={allowJokers} onChange={setAllowJokers} label="🌟 Joker-Modus" hint="Jedes Team darf einmal pro Quiz bei einer Joker-Frage seine Punkte verdoppeln" />
+              <FieldLabel>📊 Rangliste rechts auf dem Beamer</FieldLabel>
+              <div className="grid grid-cols-3 gap-2">
+                {[['total', 'Gesamtstand', 'Immer sichtbar'], ['round', 'Nur diese Runde', 'Gesamtstand gibt es auf den Zwischenstand-Folien'], ['hidden', 'Ausgeblendet', 'Spannung bis zum Zwischenstand']].map(([m, l, h]) => (
+                  <button key={m} onClick={() => setSidebarMode(m)} className={`text-left p-3 rounded-xl border-2 ${sidebarMode === m ? 'border-[#D4A12A] bg-amber-50' : 'border-[#E6D6B8] bg-white'}`}>
+                    <div className="font-bold text-sm text-[#14284B]">{l}</div><div className="text-xs text-slate-500">{h}</div>
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-slate-400 mt-1">Startwert – während des Quiz kannst du es jederzeit über der Rangliste umschalten.</p>
             </div>
+
+            {usesRoundJokers(qs) ? (
+              <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-[#14284B]">
+                🌟 <b>Joker</b> stellst du jetzt pro Runde ein – direkt bei der Runden-Folie („Joker-Runde“). Jedes Team hat dann pro Joker-Runde einen Joker.
+              </div>
+            ) : (
+              <div>
+                <Toggle checked={allowJokers} onChange={setAllowJokers} label="🌟 Joker-Modus" hint="Jedes Team darf einmal pro Quiz bei einer Joker-Frage seine Punkte verdoppeln. Tipp: Lege Runden-Folien an – dann stellst du Joker pro Runde ein." />
+              </div>
+            )}
 
             <div>
               <FieldLabel>Für alle Fragen auf einmal</FieldLabel>

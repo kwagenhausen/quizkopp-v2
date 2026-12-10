@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, CheckCircle, Clock, Pause, Play, Trophy } from 'lucide-react';
 import { GeoMap, MapErrorBoundary } from '../components/GeoMap';
 import { Confetti, LifeRingTimer, QuizImage, TeamAvatar, ZoomImage, useZoomProgress } from '../components/ui';
-import { calculateDistance, countOrderCorrect, getMediaType, getOrderItems, getOrderShuffle, getPlayerStyle, getPodiumSize, getQuestionNumber, getRoundNumber, getSortedTeams, getTeamId, isInfoItem, isManualGraded, isRankRevealed, isSlideLike, vibrate } from '../lib/helpers';
+import { calculateDistance, countOrderCorrect, getMediaType, getOrderItems, getOrderShuffle, getPlayerStyle, getPodiumSize, getQuestionNumber, getRoundNumber, getSortedTeams, getTeamId, isInfoItem, isManualGraded, isRankRevealed, isSlideLike, getJokerScope, jokerUsedInScope, usedJokerAt, vibrate } from '../lib/helpers';
 import { FitStage, SlideCanvas, getSlideLayout } from '../components/Slides';
 import { RegattaPlayerView } from '../components/Regatta';
 import { QuestPlayerView } from '../components/Quest';
@@ -40,7 +40,7 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
   
   const hasAnswered = player.currentAnswer !== null && player.currentAnswer !== undefined && player.currentAnswer !== "";
   const timeIsUp = q.timer > 0 && room.timeLeft === 0 && room.status === 'active';
-  const isJokerActiveNow = player.jokerQuestion === room.currentQuestionIndex;
+  const isJokerActiveNow = usedJokerAt(player, room.currentQuestionIndex);
   
   const isLockedOut = (room.buzzerLockedOut || []).includes(player.id);
 
@@ -161,43 +161,29 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
   }
 
   const renderJokerArea = () => {
-      if (!room.allowJokers || room.status !== 'active') return null;
-
-      if (player.jokerUsed) {
-          if (isJokerActiveNow) {
-              return (
-                  <div className="mb-6">
-                      <div className="bg-amber-100 text-amber-700 font-bold py-4 rounded-2xl text-center border-2 border-amber-400 animate-pulse shadow-inner">
-                          🌟 JOKER IN DIESER RUNDE AKTIV! (Punkte x2)
-                      </div>
-                  </div>
-              );
-          } else {
-              return (
-                  <div className="mb-6">
-                      <div className="bg-slate-100 text-slate-400 font-bold py-3 rounded-2xl text-center border border-slate-200 text-sm shadow-inner">
-                          🃏 Joker wurde bereits gespielt.
-                      </div>
-                  </div>
-              );
-          }
-      }
-
-      if (!q.isJoker) {
+      if (room.status !== 'active') return null;
+      const scope = getJokerScope(room, room.currentQuestionIndex);
+      if (!scope) return null; // jokerfreie Runde/Frage – gar nichts anzeigen
+      if (isJokerActiveNow) {
           return (
               <div className="mb-6">
-                  <div className="bg-slate-100 text-slate-400 font-bold py-3 rounded-2xl text-center border border-slate-200 text-sm shadow-inner">
-                      ❌ Auf diese Frage kann kein Joker gesetzt werden.
+                  <div className="bg-amber-100 text-amber-700 font-bold py-4 rounded-2xl text-center border-2 border-amber-400 shadow-inner">
+                      🌟 Joker gesetzt – diese Frage zählt doppelt!
                   </div>
               </div>
           );
       }
-
+      if (jokerUsedInScope(player, scope)) {
+          return (
+              <div className="mb-6 text-center text-xs font-bold text-slate-400">🃏 Euer Joker {scope === 'quiz' ? 'ist schon gespielt' : 'für diese Runde ist schon gespielt'}</div>
+          );
+      }
       return (
         <div className="mb-6">
-            <button onClick={onUseJoker} className="w-full bg-gradient-to-r from-amber-400 to-amber-500 text-white font-bold py-4 rounded-2xl shadow-lg hover:scale-[1.02] transition-transform flex items-center justify-center gap-2">
-                <Trophy size={24}/> JOKER FÜR DIESE RUNDE EINSETZEN
+            <button onClick={() => onUseJoker(scope)} className="w-full bg-gradient-to-r from-amber-400 to-amber-500 text-white font-bold py-4 rounded-2xl shadow-lg hover:scale-[1.02] transition-transform flex items-center justify-center gap-2">
+                <Trophy size={22}/> 🌟 Joker setzen – doppelte Punkte
             </button>
+            <p className="text-[11px] text-center text-slate-400 mt-1.5">{scope === 'quiz' ? 'Einmal pro Quiz.' : 'Einmal pro Runde – setzt ihn bei der Frage, bei der ihr euch am sichersten seid.'}</p>
         </div>
       );
   }
@@ -289,7 +275,8 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
     <div className="max-w-md mx-auto space-y-6 text-[#14284B]">
       <div className="flex justify-between items-center text-xs font-bold text-slate-400 uppercase tracking-widest">
         <span className="flex items-center gap-2"><TeamAvatar style={getPlayerStyle(player, players)} size="xs" /> Frage {getQuestionNumber(room.questions, room.currentQuestionIndex)}</span>
-        {q.isJoker && <span className="text-amber-500 font-black animate-pulse bg-amber-50 px-2 py-1 rounded">🌟 2 PUNKTE</span>}
+        {getJokerScope(room, room.currentQuestionIndex) && !isJokerActiveNow && !jokerUsedInScope(player, getJokerScope(room, room.currentQuestionIndex)) && <span className="text-amber-500 font-black bg-amber-50 px-2 py-1 rounded">🌟 JOKER MÖGLICH</span>}
+        {isJokerActiveNow && <span className="text-amber-600 font-black animate-pulse bg-amber-100 px-2 py-1 rounded">🌟 x2</span>}
         {q.timer === 0 && <span className="flex items-center gap-1 text-[#D4A12A]"><Clock size={12}/> ∞</span>}
       </div>
 

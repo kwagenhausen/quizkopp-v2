@@ -1,7 +1,7 @@
 import React from 'react';
 import { Clock, Play, Trophy } from 'lucide-react';
 import { Confetti, QuizImage } from '../components/ui';
-import { getMediaType, getQuestionNumber, getRoundNumber, getSortedTeams, isRankRevealed, isSlideLike } from '../lib/helpers';
+import { getMediaType, getQuestionNumber, getRoundNumber, getSortedTeams, isRankRevealed, isSlideLike, getJokerScope } from '../lib/helpers';
 import { FitStage, SlideCanvas } from '../components/Slides';
 
 export function ObserverDashboard({ room, players }) {
@@ -79,7 +79,7 @@ export function ObserverDashboard({ room, players }) {
     <div className="max-w-md mx-auto space-y-6 text-[#14284B]">
       <div className="flex justify-between items-center text-xs font-bold text-slate-400 uppercase tracking-widest">
         <span>Frage {getQuestionNumber(room.questions, room.currentQuestionIndex)}</span>
-        {q.isJoker && <span className="text-amber-500 font-black animate-pulse bg-amber-50 px-2 py-1 rounded">🌟 JOKER-FRAGE</span>}
+        {getJokerScope(room, room.currentQuestionIndex) && <span className="text-amber-500 font-black bg-amber-50 px-2 py-1 rounded">🌟 JOKER MÖGLICH</span>}
         {q.timer === 0 && <span className="flex items-center gap-1 text-[#D4A12A]"><Clock size={12}/> ∞</span>}
       </div>
 

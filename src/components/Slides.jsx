@@ -188,7 +188,7 @@ export const SlideCanvas = ({ q, room }) => {
   if (layout === 'title' || layout === 'round') {
     content = (
       <FitBox deps={fitDeps} style={{ left: contentLeft, right: 110, top: 50, bottom: 130, justifyContent: 'center' }}>
-        {layout === 'round' && <div><Pill t={t}>RUNDE {roundNo || ''}</Pill></div>}
+        {layout === 'round' && <div style={{ display: 'flex', gap: 14, flexWrap: 'wrap' }}><Pill t={t}>RUNDE {roundNo || ''}</Pill>{q.jokerRound && <div style={{ display: 'inline-flex', alignItems: 'center', background: '#F2C230', color: '#14284B', borderRadius: 999, padding: '10px 26px', fontSize: 26, fontWeight: 900, letterSpacing: '0.12em' }}>🌟 JOKER-RUNDE</div>}</div>}
         <h1 style={{ ...titleFont, fontSize: em((q.q || '').length > 28 ? 104 : 136), marginTop: layout === 'round' ? 30 : 0 }}>{q.q || (layout === 'round' ? 'Neue Runde' : 'Der Quizkopp')}</h1>
         <GoldBar t={t} />
         {q.note && <p style={{ margin: 0, fontSize: em(44), fontWeight: 700, color: t.sub, lineHeight: 1.3, whiteSpace: 'pre-line' }}>{q.note}</p>}

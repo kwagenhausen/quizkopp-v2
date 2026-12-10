@@ -1,4 +1,4 @@
-import { getTeamId, isAnswerCorrect, normalizeAnswer } from './helpers';
+import { getTeamId, isAnswerCorrect, normalizeAnswer, usedJokerAt } from './helpers';
 
 // --- SCHWARMFRAGE ---
 // Es gibt keine richtige Antwort: Punkte bekommt, wer mit der Mehrheit schwimmt.
@@ -93,7 +93,7 @@ export const computeSwarmResult = (q, players, merges = {}, questionIndex = null
   const teamPoints = {};
   groups.forEach(g => g.teams.forEach(t => {
     if (t.virtual) return;
-    const joker = questionIndex !== null && (players || []).some(p => getTeamId(p) === t.tId && p.jokerQuestion === questionIndex);
+    const joker = questionIndex !== null && (players || []).some(p => getTeamId(p) === t.tId && usedJokerAt(p, questionIndex));
     teamPoints[t.tId] = g.points * (joker ? 2 : 1);
   }));
   return { groups, teamPoints };

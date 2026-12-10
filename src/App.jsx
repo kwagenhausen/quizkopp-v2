@@ -3,7 +3,7 @@ import { onAuthStateChanged, signInAnonymously, signInWithEmailAndPassword, sign
 import { collection, deleteDoc, doc, getDoc, getDocs, increment, onSnapshot, query, setDoc, updateDoc, where, writeBatch } from 'firebase/firestore';
 import { LogOut, Maximize, Mic, Trophy, Volume2, VolumeX } from 'lucide-react';
 import { auth, db } from './firebase';
-import { TEAM_STYLES, cleanupOldData, deleteRoomWithPlayers, generateRoomCode, getOrderPoints, getSortedTeams, getTeamId, getTeamStyleIndex, isInfoItem, toggleFullscreen } from './lib/helpers';
+import { TEAM_STYLES, cleanupOldData, deleteRoomWithPlayers, generateRoomCode, getOrderPoints, getSortedTeams, getTeamId, getTeamStyleIndex, getJokerScope, getRoundIdx, isInfoItem, toggleFullscreen, usedJokerAt } from './lib/helpers';
 import { Sound } from './lib/sound';
 import { applySwarmDelta, computeSwarmResult } from './lib/swarm';
 import { JoinCodeBadge, ScoreAdjustModal } from './components/ScoreAdjust';
@@ -106,7 +106,7 @@ export default function App() {
     await setDoc(doc(db, 'rooms', code), {
       hostId: user.uid, status: 'lobby', currentQuestionIndex: 0, currentStepIndex: 0, questions,
       timeLeft: questions[0].timer || 0, buzzerWinner: null, buzzerLockedOut: [], teamScores: {}, allowJokers: allowJokers, createdAt: Date.now(),
-      templateId: meta.templateId || null, timeLog: {}
+      templateId: meta.templateId || null, timeLog: {}, sidebarMode: meta.sidebarMode || 'total'
     });
     setCurrentRoomCode(code); setRole('host');
     cleanupOldData(code); // im Hintergrund
@@ -114,7 +114,7 @@ export default function App() {
 
   const manualCorrect = async (pId, basePointsToAward) => {
     const p = players.find(x => x.id === pId);
-    const pUsedJoker = p.jokerQuestion === activeRoom.currentQuestionIndex;
+    const pUsedJoker = usedJokerAt(p, activeRoom.currentQuestionIndex);
     const multiplier = pUsedJoker ? 2 : 1;
     const finalPoints = basePointsToAward * multiplier;
 
@@ -226,7 +226,7 @@ export default function App() {
 
     for (const player of players) {
       const playerTeamId = player.team && player.team.trim() !== "" ? player.team.trim() : player.name;
-      const pUsedJoker = player.jokerQuestion === activeRoom.currentQuestionIndex;
+      const pUsedJoker = usedJokerAt(player, activeRoom.currentQuestionIndex);
       const winPts = pUsedJoker ? 2 : 1;
 
       if (isCorrect) {
@@ -273,7 +273,7 @@ export default function App() {
         const hasAnswered = p.currentAnswer !== null && p.currentAnswer !== undefined && p.currentAnswer !== "";
         const isCorrect = hasAnswered && (p.currentAnswer == q.correctIndex);
         
-        const pUsedJoker = p.jokerQuestion === activeRoom.currentQuestionIndex;
+        const pUsedJoker = usedJokerAt(p, activeRoom.currentQuestionIndex);
         const pts = pUsedJoker ? 2 : 1;
 
         batch.update(doc(db, 'players', p.id), { score: isCorrect ? p.score + pts : p.score, wasCorrect: isCorrect });
@@ -307,7 +307,7 @@ export default function App() {
         winningTeams.forEach(tId => {
             const teamUsedJoker = validPlayers.some(p => {
                 const ptId = p.team && p.team.trim() !== "" ? p.team.trim() : p.name;
-                return ptId === tId && p.jokerQuestion === activeRoom.currentQuestionIndex;
+                return ptId === tId && usedJokerAt(p, activeRoom.currentQuestionIndex);
             });
             
             const finalPts = teamUsedJoker ? basePts * 2 : basePts;
@@ -341,7 +341,7 @@ export default function App() {
       for (const p of players) {
         const ans = Array.isArray(p.currentAnswer) ? p.currentAnswer : null;
         const base = ans ? getOrderPoints(q, ans) : 0;
-        const pts = base * (p.jokerQuestion === activeRoom.currentQuestionIndex ? 2 : 1);
+        const pts = base * (usedJokerAt(p, activeRoom.currentQuestionIndex) ? 2 : 1);
         batch.update(doc(db, 'players', p.id), { score: p.score + pts, wasCorrect: pts > 0, currentAwardedPoints: pts, [`awarded.${activeRoom.currentQuestionIndex}`]: pts });
       }
     }
@@ -438,7 +438,7 @@ export default function App() {
         
         {role === 'setup' && <HostSetup onCreate={createRoom} onBack={() => setRole(null)} db={db} initialQuiz={editingQuiz} />}
         
-        {role === 'lib' && <Library onSelect={x => createRoom(x.questions, x.allowJokers, { templateId: x.id })} onEdit={quiz => { setEditingQuiz(quiz); setRole('setup'); }} onBack={() => setRole(null)} db={db}/>}
+        {role === 'lib' && <Library onSelect={x => createRoom(x.questions, x.allowJokers, { templateId: x.id, sidebarMode: x.sidebarMode })} onEdit={quiz => { setEditingQuiz(quiz); setRole('setup'); }} onBack={() => setRole(null)} db={db}/>}
 
         {(role === 'host' || role === 'beamer') && activeRoom && <MaybeBeamerFit on={role === 'beamer'} deps={[activeRoom.currentQuestionIndex, activeRoom.status]}><HostDashboard room={activeRoom} players={players} isBeamer={role === 'beamer'} onReveal={revealAnswer} onNext={async () => {
             const last = activeRoom.currentQuestionIndex >= activeRoom.questions.length -1;
@@ -449,8 +449,13 @@ export default function App() {
               batch.update(doc(db,'players',p.id),{currentAnswer:null, corrected:false, wasCorrect:null, currentAwardedPoints:0, isBullseye: false, stepLockedIn: null});
             }
             const elapsed = logElapsedFields(activeRoom);
+            // Neue Runde: Punktestand merken – daraus ergibt sich die Rangliste „nur diese Runde“
+            const nextQ = activeRoom.questions[nextIdx];
+            const roundSnap = !last && nextQ?.type === 'round' && !(activeRoom.roundTotals || {})[nextIdx]
+              ? { [`roundTotals.${nextIdx}`]: Object.fromEntries(getSortedTeams(players, activeRoom).map(t => [t.name, t.totalScore])) } : {};
             batch.update(doc(db,'rooms',currentRoomCode),{
               ...elapsed,
+              ...roundSnap,
               status:last?'finished':'active',
               currentQuestionIndex:last?activeRoom.currentQuestionIndex:nextIdx,
               currentStepIndex: 0,
@@ -483,9 +488,10 @@ export default function App() {
                 [`answers.${activeRoom.currentQuestionIndex}`]:v,
                 stepLockedIn: activeRoom.currentStepIndex || 0
             });
-        }} onUseJoker={async () => {
-            if(window.confirm("Bist du sicher? Der Joker kann nur EINMAL pro Quiz eingesetzt werden!")) {
-                await updateDoc(doc(db, 'players', user.uid), { jokerUsed: true, jokerQuestion: activeRoom.currentQuestionIndex });
+        }} onUseJoker={async (scope) => {
+            if(window.confirm(scope === 'quiz' ? "Joker jetzt setzen? Er gilt nur EINMAL pro Quiz." : "Joker auf diese Frage setzen? Ihr habt nur einen pro Runde.")) {
+                const idx = activeRoom.currentQuestionIndex;
+                await updateDoc(doc(db, 'players', user.uid), { jokerUsed: true, jokerQuestion: idx, [`jokers.${scope || 'quiz'}`]: idx });
             }
         }} onBuzz={async (reactionTime) => {
             if(!activeRoom.buzzerWinner && !(activeRoom.buzzerLockedOut || []).includes(user.uid)) {

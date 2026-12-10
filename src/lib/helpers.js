@@ -349,3 +349,35 @@ export const isAnswerCorrect = (input, answers, exact = false) => {
     return levenshtein(letters(given), lw) <= getAnswerTolerance(lw.length);
   });
 };
+
+// --- RUNDEN & JOKER ---
+// Index der Runden-Folie, zu der ein Element gehört (-1 = vor der ersten Runde)
+export const getRoundIdx = (questions, idx) => {
+  for (let i = Math.min(idx, (questions || []).length - 1); i >= 0; i--) if (questions[i]?.type === 'round') return i;
+  return -1;
+};
+// Neues Modell: Joker pro Runde (jokerRound an der Runden-Folie). Altes Modell: ein Joker pro Quiz bei markierten Fragen.
+export const usesRoundJokers = (questions) => (questions || []).some(x => x?.type === 'round' && x.jokerRound !== undefined);
+// Für welchen „Joker-Topf“ gilt die Frage? null = hier gibt es keinen Joker
+export const getJokerScope = (room, idx) => {
+  const qs = room?.questions || [];
+  const q = qs[idx];
+  if (!q || isInfoItem(q)) return null;
+  if (usesRoundJokers(qs)) {
+    const r = getRoundIdx(qs, idx);
+    return r >= 0 && qs[r].jokerRound ? `r${r}` : null;
+  }
+  return room.allowJokers && q.isJoker ? 'quiz' : null;
+};
+export const usedJokerAt = (p, idx) => !!p && (p.jokerQuestion === idx || Object.values(p.jokers || {}).includes(idx));
+export const jokerUsedInScope = (p, scope) => (scope === 'quiz' ? !!p?.jokerUsed || !!(p?.jokers || {}).quiz : !!(p?.jokers || {})[scope]);
+
+// Rangliste nur für die aktuelle Runde: Punkte seit Rundenstart (room.roundTotals[rundenIndex] = Stand bei Rundenbeginn)
+export const getRoundRanking = (teams, room) => {
+  const r = getRoundIdx(room?.questions, room?.currentQuestionIndex ?? 0);
+  const base = (room?.roundTotals || {})[r] || {};
+  const rows = teams.map(t => ({ ...t, totalScore: Math.round(((t.totalScore || 0) - (base[t.name] || 0)) * 10) / 10 }));
+  rows.sort((a, b) => b.totalScore - a.totalScore);
+  rows.forEach(t => { t.rank = 1 + rows.filter(o => o.totalScore > t.totalScore).length; });
+  return { rows, roundIdx: r, title: r >= 0 ? (room.questions[r].q || 'Diese Runde') : 'Bisher' };
+};
