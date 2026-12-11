@@ -152,6 +152,23 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
     setSelectedKey(round._key);
     if (items.length > 1) showToast('Neue Runde angelegt – mit Zwischenstand davor');
   };
+  // 🏁 Abschlussfolie(n) ans Ende der genannten Runden setzen (vor einen direkt folgenden Zwischenstand)
+  const addRoundEnds = (roundKeys) => {
+    let added = 0;
+    const n = [...qs];
+    roundKeys.forEach(key => {
+      const r = n.findIndex(x => x._key === key);
+      if (r === -1) return;
+      let end = n.findIndex((x, j) => j > r && x.type === 'round'); if (end === -1) end = n.length;
+      if (n.slice(r + 1, end).some(x => x.type === 'roundEnd')) return;
+      let at = end;
+      while (at - 1 > r && n[at - 1].type === 'break') at--; // vor den Zwischenstand
+      n.splice(at, 0, createItem('roundEnd'));
+      added++;
+    });
+    if (added) setQs(n);
+    showToast(added > 1 ? `${added} Abschlussfolien eingefügt` : added === 1 ? 'Abschlussfolie eingefügt' : 'Alle Runden haben schon eine Abschlussfolie');
+  };
   const changeType = (type) => { if (selected) updateItem(selected._key, applyTypeDefaults(selected, type)); setPicker(null); };
 
   const duplicateItem = (key) => {
@@ -367,6 +384,9 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
           )}
 
           {/* Titel / Frage */}
+          {q.type === 'roundEnd' ? (
+            <p className="text-sm text-slate-600 bg-emerald-50 rounded-xl p-4">🏁 <b>Rundenabschluss:</b> Zeigt „Das war: {(() => { const r = qs.slice(0, selectedIndex).map(x => x.type).lastIndexOf('round'); return r >= 0 ? (qs[r].q || 'Runde') : '…'; })()}“ und wie viele Fragen gespielt wurden. Mit jedem Klick deckst du die nächsten Punkte auf. Titel und Zahlen kommen automatisch aus der Runde.</p>
+          ) : (
           <div>
             <FieldLabel>{q.type === 'round' ? `Name der Runde ${getRoundNumber(qs, selectedIndex)}` : q.type === 'slide' ? ({ quote: 'Fun Fact / Zitat', pause: 'Überschrift (z.B. Kurze Pause)', image: 'Titel (nur für dich in der Regie)', rules: 'Überschrift (z.B. Die Regeln)' }[getSlideLayout(q)] || 'Überschrift') : q.type === 'break' ? 'Überschrift' : q.type === 'step' ? 'Kategorie / Hauptfrage' : 'Frage'}</FieldLabel>
             <textarea rows={isInfoItem(q) ? 1 : 2}
@@ -374,6 +394,7 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
               className="w-full bg-slate-50 p-4 rounded-2xl border border-[#E6D6B8] outline-none focus:border-[#D4A12A] focus:bg-[#FFFBF3] text-xl font-bold text-[#14284B] resize-none"
               value={q.q} onChange={e => updateItem(q._key, { q: e.target.value })} />
           </div>
+          )}
 
           {q.type === 'round' && (
             <p className="text-sm text-slate-500 bg-indigo-50 rounded-xl p-4">🎬 Erscheint als große Startfolie: <b>RUNDE {getRoundNumber(qs, selectedIndex)}</b> + Name. Optional mit Untertitel und Regeln als Anker-Punkte.</p>
@@ -399,7 +420,36 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
             </div>
           )}
 
-          {isSlideLike(q) && (() => {
+          {q.type === 'roundEnd' && (
+            <div className="space-y-3">
+              <FieldLabel>Was soll per Klick aufgedeckt werden?</FieldLabel>
+              <Toggle checked={q.endHighlights !== false} onChange={v => updateItem(q._key, { endHighlights: v })} label="✨ Runden-Highlights" hint="🏆 Rundensieger · 🧠 Härteste Nuss · 🎯 Leichtester Fang · 🌟 Joker (nur bei Joker-Runden)" />
+              <Toggle checked={q.endRoundRank !== false} onChange={v => updateItem(q._key, { endRoundRank: v })} label="🏁 Rundenwertung" hint="Punkte nur aus dieser Runde" />
+              <Toggle checked={!!q.endTotal} onChange={v => updateItem(q._key, { endTotal: v })} label="⚓ Gesamtstand" hint="Ersetzt am Ende die Rundenwertung – dann brauchst du keinen extra Zwischenstand" />
+              <p className="text-xs text-slate-400">Alles aus: Die Folie zeigt nur „Das war …“ – für einen schnellen Übergang.</p>
+              <div className="grid sm:grid-cols-2 gap-4 bg-slate-50 rounded-2xl p-4">
+                <div>
+                  <FieldLabel>Hintergrund</FieldLabel>
+                  <div className="flex gap-2">
+                    {Object.entries(SLIDE_THEMES).map(([k, th]) => (
+                      <button key={k} onClick={() => updateItem(q._key, { slideBg: k })} className={`flex items-center gap-2 px-3 py-2 rounded-xl border-2 text-sm font-bold ${(q.slideBg || 'navy') === k ? 'border-[#D4A12A]' : 'border-transparent'}`}>
+                        <span className="w-5 h-5 rounded-full border border-slate-200" style={{ background: th.bg }}></span>{th.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="space-y-2">
+                  <Toggle checked={q.showCaptain !== false} onChange={v => updateItem(q._key, { showCaptain: v })} label="🧑‍✈️ Kapitän zeigen" hint="Nur auf der ersten Ansicht „Das war …“" />
+                  {q.showCaptain !== false && (
+                    <input className="w-full bg-[#FFFBF3] p-2 rounded-lg border border-[#E6D6B8] text-sm outline-none focus:border-[#D4A12A]" placeholder="Sprechblase (optional), z.B. Stark gespielt!" value={q.captainText || ''} onChange={e => updateItem(q._key, { captainText: e.target.value })} />
+                  )}
+                </div>
+              </div>
+              {!qs.slice(0, selectedIndex).some(x => x.type === 'round') && <p className="text-sm text-amber-700 bg-amber-50 rounded-xl p-3">⚠️ Diese Folie steht vor der ersten Runde – schieb sie ans Ende einer Runde.</p>}
+            </div>
+          )}
+
+          {isSlideLike(q) && q.type !== 'roundEnd' && (() => {
             const lay = getSlideLayout(q);
             const bullets = q.slideBullets && q.slideBullets.length ? q.slideBullets : ['', '', ''];
             return (
@@ -998,6 +1048,21 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
               )}
             </div>
           )}
+
+          {/* Rundenabschluss am Ende dieser Runde */}
+          {q.type === 'round' && (() => {
+            let end = qs.findIndex((x, j) => j > selectedIndex && x.type === 'round'); if (end === -1) end = qs.length;
+            const endItem = qs.slice(selectedIndex + 1, end).find(x => x.type === 'roundEnd');
+            return (
+              <div className={`rounded-xl px-4 py-3 border ${endItem ? 'bg-emerald-50 border-emerald-200' : 'bg-slate-50 border-[#EFE3CC]'}`}>
+                <Toggle checked={!!endItem} onChange={v => v ? addRoundEnds([q._key]) : setQs(prev => prev.filter(x => x._key !== endItem._key))}
+                  label="🏁 Abschlussfolie am Ende der Runde" hint={endItem ? '„Das war …“ mit Highlights – steht hinter der letzten Frage dieser Runde.' : 'Fügt hinter der letzten Frage eine Folie „Das war …“ mit Highlights und Rundenwertung ein.'} />
+                {qs.filter(x => x.type === 'round').length > 1 && (
+                  <button onClick={() => addRoundEnds(qs.filter(x => x.type === 'round').map(x => x._key))} className="mt-2 text-xs font-bold text-slate-500 hover:text-[#14284B] underline">für alle Runden einfügen</button>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Joker-Runde */}
           {q.type === 'round' && (

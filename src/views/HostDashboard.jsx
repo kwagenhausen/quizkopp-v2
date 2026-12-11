@@ -4,12 +4,12 @@ import { Bell, CheckCircle, ChevronLeft, ChevronRight, Clock, Download, Maximize
 import { GeoMap, MapErrorBoundary } from '../components/GeoMap';
 import { AnimatedRanking, Confetti, LifeRingTimer, Podium, QuizImage, RegattaRanking, ScaledStage, TeamAvatar, TextSlide, ZoomImage, useZoomProgress } from '../components/ui';
 import { db } from '../firebase';
-import { TEAM_STYLES, calculateDistance, countOrderCorrect, downloadCSV, fmtPts, getMediaType, getOrderItems, getOrderShuffle, getPlayerStyle, getPodiumGroups, getPodiumSize, getQuestionNumber, getQuestionTotal, getRoundNumber, getRoundProgress, getSolutionText, getSortedTeams, getTeamId, getYouTubeEmbedUrl, isGameItem, isInfoItem, isManualGraded, isSlideLike, toggleFullscreen, getJokerScope, getRoundIdx, getRoundRanking, jokerUsedInScope, usedJokerAt } from '../lib/helpers';
+import { TEAM_STYLES, calculateDistance, countOrderCorrect, downloadCSV, fmtPts, getMediaType, getOrderItems, getOrderShuffle, getPlayerStyle, getPodiumGroups, getPodiumSize, getQuestionNumber, getQuestionTotal, getRoundNumber, getRoundProgress, getSolutionText, getRoundEndSteps, getSortedTeams, getTeamId, getYouTubeEmbedUrl, isGameItem, isInfoItem, isManualGraded, isSlideLike, toggleFullscreen, getJokerScope, getRoundIdx, getRoundRanking, jokerUsedInScope, usedJokerAt } from '../lib/helpers';
 import { preloadImages } from '../lib/images';
 import { getItemTitle, getTypeInfo } from '../lib/questionTypes';
 import { Sound } from '../lib/sound';
 import { PlayerDashboard } from './PlayerDashboard';
-import { FitStage, SlideCanvas, getItemTheme, getSlideBullets, stageClass, usesBulletReveal } from '../components/Slides';
+import { FitStage, SlideCanvas, getItemTheme, getSlideBullets, getSlideStepCount, stageClass, usesBulletReveal } from '../components/Slides';
 import { NumberLine } from '../components/NumberLine';
 import { describeGeoScoring, getGeoPoints } from '../lib/geoScoring';
 import { isZoomStop } from '../lib/zoomStop';
@@ -74,16 +74,29 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
   const goNext = () => runOnce(onNext);
   // Auf Folien mit "einzeln aufdecken": erst die nächsten Punkte zeigen, dann weiter
   const slideAdvance = () => {
-    if (isSlideLike(q) && usesBulletReveal(q) && (room.slideStep || 0) < getSlideBullets(q).length) {
+    if (isSlideLike(q) && (room.slideStep || 0) < getSlideStepCount(q, room, players)) {
       return runOnce(() => updateDoc(doc(db, 'rooms', room.id), { slideStep: (room.slideStep || 0) + 1 }));
     }
     return goNext();
   };
   const slideBack = () => {
-    if (isSlideLike(q) && usesBulletReveal(q) && (room.slideStep || 0) > 0) {
-      return runOnce(() => updateDoc(doc(db, 'rooms', room.id), { slideStep: (room.slideStep || 0) - 1 }));
+    if (isSlideLike(q) && getSlideStepCount(q, room, players) > 0 && Math.min(room.slideStep || 0, getSlideStepCount(q, room, players)) > 0) {
+      const cur = Math.min(room.slideStep || 0, getSlideStepCount(q, room, players)); // nach „Zurück“ steht slideStep auf 99
+      return runOnce(() => updateDoc(doc(db, 'rooms', room.id), { slideStep: cur - 1 }));
     }
     return goPrev();
+  };
+  // Beschriftung für „nächster Klick“ auf Folien mit Aufdeck-Schritten
+  const slideNextLabel = (long) => {
+    if (!q || !isSlideLike(q)) return null;
+    const step = room.slideStep || 0;
+    if (q.type === 'roundEnd') {
+      const steps = getRoundEndSteps(q, room, players);
+      if (step >= steps.length) return null;
+      return { winner: '🏆 Rundensieger', hardest: '🧠 Härteste Nuss', easiest: '🎯 Leichtester Fang', joker: '🌟 Joker', roundRank: '🏁 Rundenwertung', total: '⚓ Gesamtstand' }[steps[step]];
+    }
+    if (usesBulletReveal(q) && step < getSlideBullets(q).length) return long ? `Nächster Punkt (${step + 1}/${getSlideBullets(q).length})` : 'Nächster Punkt';
+    return null;
   };
   const revealGeoTarget = () => runOnce(() => updateDoc(doc(db, 'rooms', room.id), { geoStage: 'target' }));
   const goPrev = () => { if (canGoBack) runOnce(onPrev); };
@@ -105,7 +118,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
     if (sameQ && prev.status === 'active' && cur.status === 'revealed') { if (q?.type === 'geo') Sound.pop(); else Sound.reveal(); }
     if (sameQ && prev.geoStage === 'pins' && cur.geoStage === 'target') Sound.reveal();
     if (!prev.buzzer && cur.buzzer) Sound.buzzer();
-    if (!sameQ && cur.status === 'active' && q?.type === 'break') Sound.swoosh();
+    if (!sameQ && cur.status === 'active' && (q?.type === 'break' || q?.type === 'roundEnd')) Sound.swoosh();
     if (prev.status !== 'finished' && cur.status === 'finished') Sound.pop();
     if (cur.status === 'finished' && cur.podium > prev.podium) Sound.fanfare(cur.podium >= podiumSize);
   }, [room.currentQuestionIndex, room.status, room.timeLeft, room.geoStage, room.buzzerWinner, room.podiumStep, soundOn]);
@@ -455,13 +468,13 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
               </div>
               <div className="rounded-2xl overflow-hidden bg-black">
                 <ScaledStage width={1600} height={900}>
-                  <SlideCanvas key={room.currentQuestionIndex} q={q} room={room} />
+                  <SlideCanvas key={room.currentQuestionIndex} q={q} room={room} players={players} />
                 </ScaledStage>
               </div>
             </div>
             <div className="flex gap-4">
               {canGoBack && <button onClick={slideBack} className="px-8 py-6 rounded-3xl bg-[#FFFBF3] border border-[#E6D6B8] text-slate-500 hover:text-[#0E1D38] text-2xl font-bold shadow-sm flex items-center gap-2"><ChevronLeft size={28}/> Zurück</button>}
-              <button onClick={slideAdvance} className="flex-1 bg-emerald-500 hover:bg-emerald-600 text-white py-6 rounded-3xl text-3xl font-bold shadow-xl flex items-center justify-center gap-3">{usesBulletReveal(q) && (room.slideStep || 0) < getSlideBullets(q).length ? `Nächster Punkt (${(room.slideStep || 0) + 1}/${getSlideBullets(q).length})` : (isLastQuestion ? 'Zur Siegerehrung' : 'Weiter')} <ChevronRight size={32}/></button>
+              <button onClick={slideAdvance} className="flex-1 bg-emerald-500 hover:bg-emerald-600 text-white py-6 rounded-3xl text-3xl font-bold shadow-xl flex items-center justify-center gap-3">{slideNextLabel(true) || (isLastQuestion ? 'Zur Siegerehrung' : 'Weiter')} <ChevronRight size={32}/></button>
             </div>
           </div>
           <div className="space-y-6"><RegiePanel q={q} nextQ={nextQ} room={room} /></div>
@@ -475,7 +488,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
     return (
       <div className={`fixed inset-0 z-[60] bg-black flex items-center justify-center select-none ${!isBeamer ? 'cursor-pointer' : ''}`} onClick={() => { if (!isBeamer) slideAdvance(); }}>
         <FitStage>
-          <SlideCanvas key={room.currentQuestionIndex} q={q} room={room} />
+          <SlideCanvas key={room.currentQuestionIndex} q={q} room={room} players={players} />
         </FitStage>
 
         <button onClick={(e) => { e.stopPropagation(); toggleFullscreen(); }} className="absolute top-4 right-4 bg-[#FFFBF3]/10 hover:bg-[#FFFBF3]/30 text-white p-3 rounded-xl opacity-30 hover:opacity-100 transition-opacity" title="Vollbild an/aus">
@@ -488,7 +501,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
             <span className="font-mono text-sm text-[#D4A12A] font-bold">{room.id}</span>
             <span className="text-xs text-slate-300 max-w-xs truncate">🔜 {nextQ ? (nextQ.q || getTypeInfo(nextQ.type).label) : 'Siegerehrung'}</span>
             <button onClick={slideAdvance} className="bg-emerald-500 hover:bg-emerald-600 px-6 py-3 rounded-xl font-bold flex items-center gap-2">
-              {usesBulletReveal(q) && (room.slideStep || 0) < getSlideBullets(q).length ? 'Nächster Punkt' : (isLastQuestion ? 'Ergebnisse' : 'Weiter')} <ChevronRight size={20}/>
+              {slideNextLabel(false) || (isLastQuestion ? 'Ergebnisse' : 'Weiter')} <ChevronRight size={20}/>
             </button>
           </div>
         )}

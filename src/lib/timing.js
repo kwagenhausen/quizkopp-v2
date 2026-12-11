@@ -57,6 +57,7 @@ export const estimateItemSeconds = (q, timing) => {
       if (q.slideLayout === 'pause') return (Number(q.pauseMinutes) || 10) * 60;
       return 25 + readSec(`${q.q || ''} ${q.note || ''}`, pace) + (q.slideBullets || []).length * 8;
     case 'break': return p.breakSec;
+    case 'roundEnd': return 30 + (q.endHighlights !== false ? 25 : 0) + (q.endRoundRank !== false ? 20 : 0) + (q.endTotal ? 25 : 0);
     case 'quest': return (Number(q.questMinutes) || 10) * 60 + p.gameExtra + 60;
     case 'regatta': return (Number(q.regattaSeconds) || 20) + p.gameExtra;
     case 'glasen': return 60 + p.gameExtra;
@@ -88,7 +89,7 @@ export const estimateQuiz = (qs, timing) => {
       cur = { title: q.q || 'Runde', sec: 0, count: 0, from: i };
     }
     cur.sec += items[i];
-    if (!['round', 'slide', 'break'].includes(q.type)) cur.count += 1;
+    if (!['round', 'slide', 'break', 'roundEnd'].includes(q.type)) cur.count += 1;
   });
   if (cur.count || cur.sec) rounds.push(cur);
   const content = items.reduce((a, b) => a + b, 0);

@@ -15,9 +15,9 @@ export const calculateDistance = (lat1, lon1, lat2, lon2) => {
 // --- HELFER: FOLIEN & NUMMERIERUNG ---
 export const GAME_TYPES = ['regatta', 'quest', 'glasen', 'flags', 'hering', 'seagull']; // Mini-Spiele mit eigenem Ablauf
 export const isGameItem = (q) => GAME_TYPES.includes(q?.type);
-export const isInfoItem = (q) => q?.type === 'break' || q?.type === 'slide' || q?.type === 'round' || isGameItem(q); // keine normalen Antworten
+export const isInfoItem = (q) => q?.type === 'break' || q?.type === 'slide' || q?.type === 'round' || q?.type === 'roundEnd' || isGameItem(q); // keine normalen Antworten
 
-export const isSlideLike = (q) => q?.type === 'slide' || q?.type === 'round';
+export const isSlideLike = (q) => q?.type === 'slide' || q?.type === 'round' || q?.type === 'roundEnd';
 
 export const getRoundNumber = (questions, idx) => questions.slice(0, idx + 1).filter(q => q.type === 'round').length;
 
@@ -398,4 +398,66 @@ export const getRoundProgress = (questions, idx) => {
     qNo: inRound.filter(o => o.i <= idx).length,
     qCount: inRound.length,
   };
+};
+
+// ---------- 🏁 Rundenabschluss ----------
+// Alles, was die Abschlussfolie zeigt – berechnet aus den Daten, die das Quiz ohnehin speichert
+export const getRoundSummary = (room, players) => {
+  const qs = room?.questions || [];
+  const idx = room?.currentQuestionIndex ?? 0;
+  const r = getRoundIdx(qs, idx);
+  const pl = players || [];
+  const teamOf = (p) => (p.team && p.team.trim() !== '' ? p.team.trim() : p.name);
+  const teamIds = [...new Set(pl.map(teamOf))];
+  const from = r + 1, to = idx; // Inhalte der Runde: zwischen Runden-Start und dieser Folie
+  const items = qs.slice(from, to).map((x, k) => ({ x, i: from + k }));
+  const questions = items.filter(o => !isInfoItem(o.x));
+  const games = items.filter(o => isGameItem(o.x));
+
+  // Wie viele Teams lagen bei welcher Frage richtig? (nur Fragen mit gespeicherter Wertung)
+  const stats = questions.map(({ x, i }) => {
+    const graded = teamIds.filter(t => pl.some(p => teamOf(p) === t && p.awarded && p.awarded[i] !== undefined));
+    const right = graded.filter(t => pl.some(p => teamOf(p) === t && (p.awarded?.[i] || 0) > 0));
+    return { i, title: (x.q || '').trim() || 'Frage', type: x.type, graded: graded.length, right: right.length, share: graded.length ? right.length / graded.length : null };
+  }).filter(s => s.graded > 0 && !['estimation', 'geo', 'swarm'].includes(s.type)); // Schätz-/Geo-/Schwarmfragen haben kein „richtig“
+  const byShare = [...stats].sort((a, b) => a.share - b.share || a.i - b.i);
+  const hardest = byShare[0] || null;
+  const easiest = byShare.length > 1 ? [...stats].sort((a, b) => b.share - a.share || a.i - b.i)[0] : null;
+
+  const jokerTeams = new Set(pl.filter(p => [p.jokerQuestion, ...Object.values(p.jokers || {})].some(j => typeof j === 'number' && j > r && j < idx)).map(teamOf)).size;
+  const sorted = getSortedTeams(pl, room);
+  const rr = getRoundRanking(sorted, room);
+
+  return {
+    roundIdx: r,
+    roundNo: r >= 0 ? qs.slice(0, r + 1).filter(x => x.type === 'round').length : 0,
+    roundCount: qs.filter(x => x.type === 'round').length,
+    title: r >= 0 ? ((qs[r].q || '').trim() || 'Diese Runde') : 'Diese Runde',
+    jokerRound: r >= 0 && !!qs[r].jokerRound,
+    questionCount: questions.length,
+    gameCount: games.length,
+    hardest: hardest && easiest && hardest.i === easiest.i ? null : hardest,
+    easiest: easiest && hardest && easiest.share === hardest.share ? null : easiest,
+    jokerTeams,
+    teamCount: teamIds.length,
+    roundRows: rr.rows,
+    totalRows: sorted,
+    hasRoundBase: r >= 0 && !!(room?.roundTotals || {})[r],
+  };
+};
+
+// Aufdeck-Schritte der Abschlussfolie (Schritt 0 = nur „Das war …“)
+export const getRoundEndSteps = (q, room, players) => {
+  if (!q || q.type !== 'roundEnd') return [];
+  const s = getRoundSummary(room, players);
+  const steps = [];
+  if (q.endHighlights !== false) {
+    if ((s.roundRows || []).some(t => t.totalScore > 0)) steps.push('winner');
+    if (s.hardest) steps.push('hardest');
+    if (s.easiest) steps.push('easiest');
+    if (s.jokerRound && s.jokerTeams > 0) steps.push('joker');
+  }
+  if (q.endRoundRank !== false && (s.roundRows || []).length) steps.push('roundRank');
+  if (q.endTotal && (s.totalRows || []).length) steps.push('total');
+  return steps;
 };

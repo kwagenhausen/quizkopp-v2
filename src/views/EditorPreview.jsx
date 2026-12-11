@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ScaledStage } from '../components/ui';
-import { getOrderItems, getOrderShuffle, isInfoItem } from '../lib/helpers';
+import { getOrderItems, getOrderShuffle, getRoundIdx, isInfoItem } from '../lib/helpers';
 import { HostDashboard } from './HostDashboard';
 import { PlayerDashboard } from './PlayerDashboard';
 
@@ -59,12 +59,15 @@ export function EditorPreview({ qs, index, allowJokers, onClose }) {
     geoStage: q.type === 'geo' && revealed ? 'target' : null,
     lastRanking: [],
     podiumStep: 0,
+    slideStep: q.type === 'roundEnd' ? 99 : 0, // Rundenabschluss: in der Vorschau alles aufgedeckt
   };
+  // Rundenabschluss: Beispiel-Ergebnisse für die Fragen dieser Runde, damit die Highlights etwas zeigen
+  const roundQs = q.type === 'roundEnd' ? qs.map((x, i) => ({ x, i })).filter(o => o.i > getRoundIdx(qs, index) && o.i < index && !isInfoItem(o.x)).map(o => o.i) : [];
   const players = DEMO_PLAYERS.map((p, i) => {
     const ans = revealed ? demoAnswer(q, i) : null;
     const orderOk = q.type === 'order' && revealed && i === 0;
     return {
-      ...p, roomCode: 'DEMO', answers: {}, awarded: {}, jokerUsed: false, jokerQuestion: null, isBullseye: false, stepLockedIn: null,
+      ...p, roomCode: 'DEMO', answers: {}, awarded: Object.fromEntries(roundQs.map((qi, k) => [qi, ((k + i) % 3 === 0 || (k === 1 && i < 2)) ? 0 : 1])), jokerUsed: false, jokerQuestion: null, isBullseye: false, stepLockedIn: null,
       currentAnswer: ans,
       corrected: false,
       wasCorrect: revealed && q.type === 'multiple' ? Number(ans) === Number(q.correctIndex) : (revealed && q.type === 'order' ? orderOk : null),

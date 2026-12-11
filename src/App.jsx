@@ -171,7 +171,7 @@ export default function App() {
       timerPaused: false,
       ...(last ? { podiumStep: 0 } : {}),
       // Stand beim Zwischenstand merken – der nächste Zwischenstand animiert von hier aus
-      ...(curQ?.type === 'break' ? { lastRanking: getSortedTeams(players, activeRoom).map(t => ({ name: t.name, score: t.totalScore })) } : {})
+      ...(curQ?.type === 'break' || (curQ?.type === 'roundEnd' && curQ.endTotal) ? { lastRanking: getSortedTeams(players, activeRoom).map(t => ({ name: t.name, score: t.totalScore })) } : {})
     });
     await batch.commit();
     if (last) {

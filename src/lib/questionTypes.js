@@ -23,6 +23,7 @@ export const QUESTION_TYPES = [
   { type: 'quest',      icon: '🍾', label: 'Flaschenpost',    desc: 'Escape-Quest: Rätsel in Stages, eigene Runde' , group: 'game' },
   { type: 'round',      icon: '🎬', label: 'Neue Runde',      desc: 'Startfolie einer Runde – gliedert deinen Ablauf' , group: 'slide' },
   { type: 'slide',      icon: '🖼️', label: 'Folie',           desc: 'Bild oder Text, z.B. Regeln oder Erklärung' , group: 'slide' },
+  { type: 'roundEnd',   icon: '🏁', label: 'Rundenabschluss', desc: '„Das war …“ mit Highlights und Rundenwertung' , group: 'slide' },
   { type: 'break',      icon: '⏸️', label: 'Zwischenstand',   desc: 'Zeigt allen das aktuelle Ranking' , group: 'slide' },
 ];
 
@@ -48,6 +49,7 @@ export const createItem = (type) => {
 export const applyTypeDefaults = (q, type) => {
   const n = { ...q, type };
   if (type === 'round' && n.jokerRound === undefined) n.jokerRound = true; // neue Runden: Joker erlaubt
+  if (type === 'roundEnd') { n.endHighlights = n.endHighlights ?? true; n.endRoundRank = n.endRoundRank ?? true; n.endTotal = n.endTotal ?? false; n.showCaptain = n.showCaptain ?? true; }
   if (type === 'step' && !(n.steps && n.steps.length)) n.steps = [{ text: '', points: 5 }, { text: '', points: 3 }, { text: '', points: 1 }];
   if (type === 'geo') {
     n.targetLat = n.targetLat ?? DEFAULT_GEO.lat;
@@ -95,6 +97,7 @@ export const getItemTitle = (q) => {
   if (q.q && q.q.trim()) return q.q.trim();
   if (q.type === 'buzzer') return 'Buzzer-Runde';
   if (q.type === 'break') return 'Zwischenstand';
+  if (q.type === 'roundEnd') return 'Rundenabschluss';
   if (q.type === 'slide') return getLayoutInfo(getSlideLayout(q)).label;
   if (q.type === 'round') return 'Neue Runde';
   if (q.type === 'regatta') return 'Ruder-Regatta';

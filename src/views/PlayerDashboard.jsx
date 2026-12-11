@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, CheckCircle, Clock, Pause, Play, Trophy } from 'lucide-react';
 import { GeoMap, MapErrorBoundary } from '../components/GeoMap';
 import { Confetti, LifeRingTimer, QuizImage, TeamAvatar, ZoomImage, useZoomProgress } from '../components/ui';
-import { calculateDistance, countOrderCorrect, fmtPts, getMediaType, getOrderItems, getOrderShuffle, getPlayerStyle, getPodiumSize, getQuestionNumber, getRoundNumber, getRoundProgress, getSortedTeams, getTeamId, isInfoItem, isManualGraded, isRankRevealed, isSlideLike, getJokerScope, jokerUsedInScope, usedJokerAt, vibrate } from '../lib/helpers';
+import { calculateDistance, countOrderCorrect, fmtPts, getMediaType, getOrderItems, getOrderShuffle, getPlayerStyle, getPodiumSize, getQuestionNumber, getRoundEndSteps, getRoundNumber, getRoundProgress, getRoundSummary, getSortedTeams, getTeamId, isInfoItem, isManualGraded, isRankRevealed, isSlideLike, getJokerScope, jokerUsedInScope, usedJokerAt, vibrate } from '../lib/helpers';
 import { FitStage, SlideCanvas, getSlideLayout } from '../components/Slides';
 import { RegattaPlayerView } from '../components/Regatta';
 import { QuestPlayerView } from '../components/Quest';
@@ -107,6 +107,38 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
   if (q.type === 'quest') return <QuestPlayerView room={room} q={q} player={player} players={players} />;
   if (q.type === 'glasen') return <GlasenPlayerView room={room} q={q} player={player} players={players} />;
   if (ARCADE_TYPES.includes(q.type)) return <ArcadePlayerView room={room} q={q} player={player} players={players} />;
+
+  if (q.type === 'roundEnd') {
+    // Eigene Bilanz erst zeigen, wenn der Beamer die Wertung aufgedeckt hat – sonst wäre die Spannung weg
+    const sum = getRoundSummary(room, players);
+    const steps = getRoundEndSteps(q, room, players);
+    const shown = steps.slice(0, Math.min(steps.length, room.slideStep || 0));
+    const rankSteps = steps.filter(k => ['winner', 'roundRank', 'total'].includes(k));
+    const showMine = rankSteps.length === 0 || shown.some(k => ['winner', 'roundRank', 'total'].includes(k));
+    const myTeam = getTeamId(player);
+    const mine = (sum.roundRows || []).find(r => r.name === myTeam);
+    const mineTotal = (sum.totalRows || []).find(r => r.name === myTeam);
+    return (
+      <div className="text-center py-8 bg-[#FFFBF3] rounded-3xl border border-[#E6D6B8] shadow-xl max-w-md mx-auto text-[#14284B] px-5">
+        <div className="text-5xl mb-3">🏁</div>
+        <div className="text-sm font-black tracking-[0.25em] text-[#2B4470] mb-1">RUNDE {sum.roundNo || ''} GESCHAFFT!</div>
+        <h2 className="text-3xl font-bold text-[#D4A12A] mb-1">Das war: {sum.title}</h2>
+        <p className="text-slate-500 text-sm mb-5">{sum.questionCount} {sum.questionCount === 1 ? 'Frage' : 'Fragen'} gespielt{sum.gameCount ? ` · ${sum.gameCount} ${sum.gameCount === 1 ? 'Spiel' : 'Spiele'}` : ''}</p>
+        {showMine && mine ? (
+          <div className="space-y-3">
+            <div className="bg-[#14284B] text-white rounded-2xl p-5">
+              <div className="text-xs font-black tracking-widest uppercase text-[#B9A274] mb-1">Eure Runde</div>
+              <div className="text-5xl font-black text-[#D4A12A]">+{fmtPts(mine.totalScore || 0)}</div>
+              <div className="font-bold mt-1">{mine.rank === 1 && mine.totalScore > 0 ? '🏆 Rundensieger!' : `Platz ${mine.rank} von ${(sum.roundRows || []).length} in dieser Runde`}</div>
+            </div>
+            {shown.includes('total') && mineTotal && <div className="text-sm font-bold text-slate-500">Gesamt: Platz {mineTotal.rank} · {fmtPts(mineTotal.totalScore || 0)} Punkte</div>}
+          </div>
+        ) : (
+          <p className="text-slate-500">👀 Schau nach vorne – gleich gibt's die Auswertung!</p>
+        )}
+      </div>
+    );
+  }
 
   if (isSlideLike(q)) {
     const lay = getSlideLayout(q);

@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { QuizImage } from './ui';
-import { getRoundNumber } from '../lib/helpers';
+import { fmtPts, getRoundEndSteps, getRoundNumber, getRoundSummary } from '../lib/helpers';
 
 // --- FOLIEN-BAUKASTEN: Vorlagen im Quizkopp-Look ---
 // Jede Folie wird für 1600 × 900 gestaltet und überall maßstabsgetreu eingepasst
@@ -32,11 +32,17 @@ export const stageClass = (theme) => (theme === 'navy' ? 'qk-stage' : theme === 
 export const getSlideLayout = (q) => {
   if (!q) return 'title';
   if (q.type === 'round') return q.imgUrl ? 'image' : 'round'; // ältere Runden mit eigenem Bild bleiben so
+  if (q.type === 'roundEnd') return 'roundEnd';
   return q.slideLayout || (q.imgUrl ? 'image' : 'title');
 };
 export const getSlideBullets = (q) => (q?.slideBullets || []).map(s => (s || '').trim()).filter(Boolean);
 export const usesBulletReveal = (q) => getSlideLayout(q) === 'rules' && !!q.revealBullets && getSlideBullets(q).length > 0;
-export const getLayoutInfo = (key) => SLIDE_LAYOUTS.find(l => l.key === key) || { key, icon: '🎬', label: 'Runden-Start' };
+export const getLayoutInfo = (key) => SLIDE_LAYOUTS.find(l => l.key === key) || (key === 'roundEnd' ? { key, icon: '🏁', label: 'Rundenabschluss' } : { key, icon: '🎬', label: 'Runden-Start' });
+// Wie viele Klicks hat die Folie, bevor es weitergeht? (Regeln einzeln aufdecken, Rundenabschluss)
+export const getSlideStepCount = (q, room, players) => {
+  if (q?.type === 'roundEnd') return getRoundEndSteps(q, room, players).length;
+  return usesBulletReveal(q) ? getSlideBullets(q).length : 0;
+};
 
 // Passt eine 1600×900-Folie in jeden Kasten ein (wie "object-fit: contain")
 export const FitStage = ({ children, className = '', style = {} }) => {
@@ -160,13 +166,115 @@ const FitBox = ({ style, innerStyle, deps = [], children }) => {
   );
 };
 
+// ---------- 🏁 Rundenabschluss ----------
+const RE_ICONS = { winner: '🏆', hardest: '🧠', easiest: '🎯', joker: '🌟' };
+const RE_LABELS = { winner: 'Rundensieger', hardest: 'Härteste Nuss', easiest: 'Leichtester Fang', joker: 'Joker' };
+
+const RoundEndCanvas = ({ q, room, players, t, base, titleFont }) => {
+  const s = getRoundSummary(room, players);
+  const steps = getRoundEndSteps(q, room, players);
+  const shown = steps.slice(0, Math.min(steps.length, room?.slideStep ?? (room ? 0 : steps.length)));
+  const compact = shown.length > 0;
+  const showCaptain = q.showCaptain !== false && !compact;
+  const cardBg = t === SLIDE_THEMES.cream ? 'rgba(20,40,75,0.07)' : 'rgba(255,255,255,0.09)';
+  const line = t === SLIDE_THEMES.cream ? 'rgba(20,40,75,0.15)' : 'rgba(255,255,255,0.16)';
+  const played = [s.questionCount ? `${s.questionCount} ${s.questionCount === 1 ? 'Frage' : 'Fragen'} gespielt` : null, s.gameCount ? `${s.gameCount} ${s.gameCount === 1 ? 'Spiel' : 'Spiele'}` : null].filter(Boolean).join(' · ') || 'Runde gespielt';
+  const pill = s.roundNo ? `🏁  RUNDE ${s.roundNo}${s.roundCount > 1 ? ` VON ${s.roundCount}` : ''} GESCHAFFT` : '🏁  GESCHAFFT';
+
+  const hl = shown.filter(k => RE_ICONS[k]);
+  const hlTotal = steps.filter(k => RE_ICONS[k]).length;          // so viele Karten kommen insgesamt
+  const willRank = steps.some(k => k === 'roundRank' || k === 'total'); // Platz fürs Ranking von Anfang an freihalten
+  const dense = hlTotal >= 4 ? 2 : hlTotal === 3 ? 1 : 0;
+  const rankKey = shown.includes('total') ? 'total' : shown.includes('roundRank') ? 'roundRank' : null;
+  const rows = rankKey === 'total' ? s.totalRows : s.roundRows;
+  const winners = (s.roundRows || []).filter(r => r.rank === 1 && r.totalScore > 0);
+
+  const card = (k) => {
+    let main = '', detail = '';
+    if (k === 'winner') { main = winners.map(w => `${w.style?.emoji || ''} ${w.name}`).join('  &  '); detail = `+${fmtPts(winners[0]?.totalScore || 0)} Punkte in dieser Runde`; }
+    if (k === 'hardest') { main = s.hardest.title; detail = s.hardest.right === 0 ? `kein Team lag richtig` : `nur ${s.hardest.right} von ${s.hardest.graded} Teams richtig`; }
+    if (k === 'easiest') { main = s.easiest.title; detail = `${s.easiest.right} von ${s.easiest.graded} Teams richtig`; }
+    if (k === 'joker') { main = `${s.jokerTeams} von ${s.teamCount} Teams`; detail = 'haben ihren Joker gesetzt'; }
+    return (
+      <div key={k} style={{ display: 'flex', gap: 24, alignItems: 'center', background: cardBg, borderRadius: 28, padding: ['22px 30px', '16px 28px', '12px 26px'][dense], animation: 'qkSlideIn .6s ease-out both', minHeight: 0 }}>
+        <div style={{ fontSize: [62, 52, 44][dense], lineHeight: 1, flexShrink: 0 }}>{RE_ICONS[k]}</div>
+        <div style={{ minWidth: 0 }}>
+          <div style={{ fontSize: [22, 20, 18][dense], fontWeight: 900, letterSpacing: '0.16em', textTransform: 'uppercase', color: t.sub }}>{RE_LABELS[k]}</div>
+          <div style={{ fontSize: [36, 31, 28][dense], fontWeight: 800, lineHeight: 1.15, color: t.text, overflow: 'hidden', display: '-webkit-box', WebkitLineClamp: dense === 2 ? 1 : 2, WebkitBoxOrient: 'vertical' }}>{main}</div>
+          <div style={{ fontSize: [27, 25, 23][dense], fontWeight: 800, color: t.accent, marginTop: 2 }}>{detail}</div>
+        </div>
+      </div>
+    );
+  };
+
+  const maxRows = (rows || []).length > 8 ? 7 : 8;
+  const list = (rows || []).slice(0, maxRows);
+  const top = Math.max(1, ...list.map(r => r.totalScore || 0));
+  const ranking = rankKey && (
+    <div key={rankKey} style={{ background: cardBg, borderRadius: 30, padding: '26px 34px', display: 'flex', flexDirection: 'column', minHeight: 0, animation: 'qkSlideIn .6s ease-out both' }}>
+      <div style={{ fontSize: 24, fontWeight: 900, letterSpacing: '0.16em', textTransform: 'uppercase', color: t.sub, marginBottom: 10, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{rankKey === 'total' ? '⚓ Gesamtstand' : `🏁 Rundenwertung · ${s.title}`}</div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: list.length > 6 ? 6 : 12 }}>
+        {list.map(r => (
+          <div key={r.name} style={{ display: 'grid', gridTemplateColumns: '54px 52px minmax(0,1fr) 120px', alignItems: 'center', gap: 12, fontSize: list.length > 6 ? 27 : 32, fontWeight: 800 }}>
+            <span style={{ color: r.rank === 1 ? t.accent : t.sub, fontWeight: 900 }}>{r.rank}.</span>
+            <span style={{ fontSize: '1.15em', lineHeight: 1 }}>{r.style?.emoji}</span>
+            <div style={{ minWidth: 0, position: 'relative' }}>
+              <div style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', color: t.text, position: 'relative', zIndex: 1 }}>{r.name}</div>
+              <div style={{ height: 8, borderRadius: 4, background: line, marginTop: 4 }}>
+                <div style={{ height: 8, borderRadius: 4, width: `${Math.max(2, ((r.totalScore || 0) / top) * 100)}%`, background: r.style?.color || t.accent, transition: 'width .8s ease' }} />
+              </div>
+            </div>
+            <span style={{ textAlign: 'right', color: t.text }}>{rankKey === 'roundRank' && r.totalScore > 0 ? '+' : ''}{fmtPts(r.totalScore || 0)}</span>
+          </div>
+        ))}
+        {(rows || []).length > maxRows && <div style={{ fontSize: 24, fontWeight: 700, color: t.sub }}>… und {(rows || []).length - maxRows} weitere Teams</div>}
+      </div>
+    </div>
+  );
+
+  return (
+    <div style={base}>
+      <style>{`@keyframes qkSlideIn { from { opacity: 0; transform: translateY(30px); } to { opacity: 1; transform: none; } }`}</style>
+      {!compact ? (
+        <div style={{ position: 'absolute', left: showCaptain ? 600 : 110, right: 110, top: 50, bottom: 130, display: 'flex', flexDirection: 'column', justifyContent: 'center', animation: 'qkSlideIn .7s ease-out both' }}>
+          <div><Pill t={t}>{pill}</Pill></div>
+          <h1 style={{ ...titleFont, fontSize: s.title.length > 22 ? 104 : 130, marginTop: 30 }}>Das war: {s.title}</h1>
+          <GoldBar t={t} />
+          <p style={{ margin: 0, fontSize: 46, fontWeight: 800, color: t.sub }}>{played}</p>
+        </div>
+      ) : (
+        <>
+          <div style={{ position: 'absolute', left: 110, right: 110, top: 54, display: 'flex', alignItems: 'center', gap: 28, flexWrap: 'nowrap' }}>
+            <Pill t={t}>{pill}</Pill>
+            <span style={{ fontSize: 30, fontWeight: 800, color: t.sub, whiteSpace: 'nowrap' }}>{played}</span>
+          </div>
+          <h1 style={{ ...titleFont, position: 'absolute', left: 110, right: 110, top: 122, fontSize: 78, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>Das war: {s.title}</h1>
+          <div style={{ position: 'absolute', left: 110, right: 110, top: 240, bottom: 118, display: 'grid', gap: 36,
+            gridTemplateColumns: hlTotal && willRank ? '640px minmax(0,1fr)' : 'minmax(0,1fr)' }}>
+            {hlTotal > 0 && (
+              <div style={{ display: 'grid', gap: dense ? 12 : 18, alignContent: 'start', gridTemplateColumns: !willRank && hlTotal > 1 ? '1fr 1fr' : '1fr' }}>
+                {hl.map(card)}
+              </div>
+            )}
+            {willRank && <div style={{ minHeight: 0, ...(hlTotal ? {} : { width: 980, justifySelf: 'center' }) }}>{ranking}</div>}
+          </div>
+        </>
+      )}
+      {showCaptain && <Captain q={q} t={t} size={470} style={{ left: 70, bottom: 70 }} />}
+      <Waves t={t} />
+    </div>
+  );
+};
+
 // Die eigentliche Folie (immer 1600 × 900)
-export const SlideCanvas = ({ q, room }) => {
+export const SlideCanvas = ({ q, room, players }) => {
   const layout = getSlideLayout(q);
   const t = SLIDE_THEMES[q.slideBg] || SLIDE_THEMES.navy;
   const base = { width: SLIDE_W, height: SLIDE_H, position: 'relative', overflow: 'hidden', background: t.bg, color: t.text, fontFamily: "'Nunito', sans-serif", boxSizing: 'border-box' };
   const titleFont = { fontFamily: "'DM Serif Display', serif", fontWeight: 400, margin: 0, color: t.title, lineHeight: 1.05 };
   const showCaptain = q.showCaptain !== false;
+
+  if (layout === 'roundEnd') return <RoundEndCanvas q={q} room={room} players={players} t={t} base={base} titleFont={titleFont} />;
 
   if (layout === 'image') {
     return (
