@@ -8,6 +8,7 @@ import { Sound } from './lib/sound';
 import { applySwarmDelta, computeSwarmResult } from './lib/swarm';
 import { JoinCodeBadge, ScoreAdjustModal } from './components/ScoreAdjust';
 import { MaybeBeamerFit } from './components/BeamerFit';
+import { JumpModal } from './components/JumpPanel';
 import { buildRun, logElapsedFields } from './lib/timing';
 import { getStopSec, getZoomPoints, isZoomStop } from './lib/zoomStop';
 import { AdminLogin, AdminPanel, Library, LoginView } from './views/AdminViews';
@@ -29,6 +30,7 @@ export default function App() {
   
   const [editingQuiz, setEditingQuiz] = useState(null); 
   const [showScoreAdjust, setShowScoreAdjust] = useState(false);
+  const [showJump, setShowJump] = useState(false);
   const [moderatorMode, setModeratorMode] = useState(() => { try { return localStorage.getItem('quizkopp-moderator') === 'on'; } catch (e) { return false; } });
   const toggleModerator = () => {
     const next = !moderatorMode;
@@ -104,9 +106,10 @@ export default function App() {
 
   const createRoom = async (questions, allowJokers = true, meta = {}) => {
     const code = generateRoomCode();
+    const startIndex = Math.min(Math.max(0, meta.startIndex || 0), questions.length - 1);
     await setDoc(doc(db, 'rooms', code), {
-      hostId: user.uid, status: 'lobby', currentQuestionIndex: 0, currentStepIndex: 0, questions,
-      timeLeft: questions[0].timer || 0, buzzerWinner: null, buzzerLockedOut: [], teamScores: {}, allowJokers: allowJokers, createdAt: Date.now(),
+      hostId: user.uid, status: 'lobby', currentQuestionIndex: startIndex, currentStepIndex: 0, questions,
+      timeLeft: questions[startIndex].timer || 0, isTest: !!meta.isTest, buzzerWinner: null, buzzerLockedOut: [], teamScores: {}, allowJokers: allowJokers, createdAt: Date.now(),
       templateId: meta.templateId || null, timeLog: {}, sidebarMode: meta.sidebarMode || 'total'
     });
     setCurrentRoomCode(code); setRole('host');
@@ -132,7 +135,59 @@ export default function App() {
   };
 
   // Einen Schritt zurück – ohne neu zu werten: Fragen erscheinen wieder aufgelöst, Antworten & Punkte werden wiederhergestellt
-  const goPrev = async () => {
+  // --- Weiter (oder Sprung nach vorne / zu einer noch nicht gespielten Folie) ---
+  const advance = async (targetIdx) => {
+    const jump = targetIdx !== undefined && targetIdx !== null;
+    const last = !jump && activeRoom.currentQuestionIndex >= activeRoom.questions.length -1;
+    const nextIdx = jump ? targetIdx : activeRoom.currentQuestionIndex + 1;
+    const curQ = activeRoom.questions[activeRoom.currentQuestionIndex];
+    const batch = writeBatch(db);
+    for(const p of players) {
+      batch.update(doc(db,'players',p.id),{currentAnswer:null, corrected:false, wasCorrect:null, currentAwardedPoints:0, isBullseye: false, stepLockedIn: null});
+    }
+    const elapsed = logElapsedFields(activeRoom);
+    // Neue Runde: Punktestand merken – daraus ergibt sich die Rangliste „nur diese Runde“
+    const nextQ = activeRoom.questions[nextIdx];
+    const roundSnap = !last && nextQ?.type === 'round' && !(activeRoom.roundTotals || {})[nextIdx]
+      ? { [`roundTotals.${nextIdx}`]: Object.fromEntries(getSortedTeams(players, activeRoom).map(t => [t.name, t.totalScore])) } : {};
+    batch.update(doc(db,'rooms',currentRoomCode),{
+      ...elapsed,
+      ...roundSnap,
+      status:last?'finished':'active',
+      ...(jump ? { jumped: true } : {}),
+      currentQuestionIndex:last?activeRoom.currentQuestionIndex:nextIdx,
+      currentStepIndex: 0,
+      slideStep: 0,
+      regattaPhase: null,
+      regattaRaceId: null,
+      questPhase: null,
+      glasenPhase: null,
+      arcadePhase: null,
+      timeLeft:activeRoom.questions[nextIdx]?.timer || 0, 
+      buzzerWinner: null, 
+      buzzerReaction: null,
+      buzzerLockedOut: [],
+      geoStage: null,
+      timerPaused: false,
+      ...(last ? { podiumStep: 0 } : {}),
+      // Stand beim Zwischenstand merken – der nächste Zwischenstand animiert von hier aus
+      ...(curQ?.type === 'break' ? { lastRanking: getSortedTeams(players, activeRoom).map(t => ({ name: t.name, score: t.totalScore })) } : {})
+    });
+    await batch.commit();
+    if (last) {
+      const key = `timeLog.${activeRoom.currentQuestionIndex}`;
+      saveRunToTemplate(activeRoom, { ...(activeRoom.timeLog || {}), ...(elapsed[key] !== undefined ? { [activeRoom.currentQuestionIndex]: elapsed[key] } : {}) });
+    }
+  };
+
+  // Springen zu einer beliebigen Folie: schon gespielte Folien öffnen aufgelöst (wie „Zurück“), alle anderen frisch
+  const jumpTo = async (idx) => {
+    if (!activeRoom || idx === activeRoom.currentQuestionIndex || idx < 0 || idx >= activeRoom.questions.length) return;
+    if (idx < activeRoom.currentQuestionIndex && (activeRoom.timeLog?.[idx] || 0) > 0) return goPrev(idx);
+    return advance(idx);
+  };
+
+  const goPrev = async (targetIdx) => {
     const r = activeRoom;
     if (!r) return;
     const roomRef = doc(db, 'rooms', currentRoomCode);
@@ -141,8 +196,9 @@ export default function App() {
       await updateDoc(roomRef, { status: isInfoItem(cur) ? 'active' : 'revealed', podiumStep: 0 });
       return;
     }
-    const prevIdx = r.currentQuestionIndex - 1;
+    const prevIdx = targetIdx !== undefined && targetIdx !== null && typeof targetIdx === 'number' ? targetIdx : r.currentQuestionIndex - 1;
     if (prevIdx < 0) return;
+    const jumped = prevIdx !== r.currentQuestionIndex - 1;
     const pq = r.questions[prevIdx];
     const info = isInfoItem(pq);
     const batch = writeBatch(db);
@@ -159,6 +215,7 @@ export default function App() {
     }
     batch.update(roomRef, {
       ...logElapsedFields(r),
+      ...(jumped ? { jumped: true } : {}),
       currentQuestionIndex: prevIdx,
       status: info ? 'active' : 'revealed',
       currentStepIndex: pq.type === 'step' ? Math.max(0, (pq.steps || []).length - 1) : 0,
@@ -181,7 +238,7 @@ export default function App() {
   // --- Echte Dauer des Quizabends in der Vorlage speichern (für die Zeitschätzung) ---
   const saveRunToTemplate = async (room, timeLog) => {
     try {
-      if (!room.templateId || room.runSaved) return;
+      if (!room.templateId || room.runSaved || room.jumped || room.isTest) return; // Tests & Sprünge verfälschen die Zeiten
       const realPlayers = players.filter(p => !String(p.id).startsWith('demo_'));
       const teams = new Set(realPlayers.map(getTeamId)).size;
       if (!teams) return; // reiner Test mit dem Simulator
@@ -387,6 +444,8 @@ export default function App() {
               </span>
           </div>
           <div className="flex items-center gap-4">
+          {role === 'host' && activeRoom && activeRoom.isTest && <span className="text-xs font-black text-amber-700 bg-amber-100 px-2 py-1 rounded-full" title="Testraum – Zeiten werden nicht gespeichert">🧪 TEST</span>}
+          {role === 'host' && activeRoom && <button onClick={() => setShowJump(true)} className="flex items-center gap-1 text-sm font-bold px-3 py-1 rounded-full text-slate-400 hover:text-[#2B4470] transition-colors" title="Zu einer beliebigen Folie springen">⤵︎ <span className="hidden md:inline">Springen</span></button>}
           {role === 'host' && activeRoom && activeRoom.status !== 'lobby' && <button onClick={() => setShowScoreAdjust(true)} className="flex items-center gap-1 text-sm font-bold px-3 py-1 rounded-full text-slate-400 hover:text-[#2B4470] transition-colors" title="Punkte anpassen – Kulanz, Nachzügler, Internet-Aussetzer">✏️ <span className="hidden md:inline">Punkte</span></button>}
           {role === 'host' && <button onClick={toggleModerator} className={`flex items-center gap-1 text-sm font-bold px-3 py-1 rounded-full transition-colors ${moderatorMode ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-[#2B4470]'}`} title="Moderatoren-Ansicht: Lösung, Notizen & Vorschau – der Beamer läuft in einem eigenen Fenster"><Mic size={18}/> <span className="hidden md:inline">{moderatorMode ? 'Moderation an' : 'Moderation'}</span></button>}
           {(role === 'host' || role === 'beamer') && <button onClick={toggleSound} className="text-slate-400 hover:text-[#2B4470] transition-colors" title={soundOn ? 'Sound ausschalten' : 'Sound einschalten'}>{soundOn ? <Volume2 size={20}/> : <VolumeX size={20}/>}</button>}
@@ -453,47 +512,7 @@ export default function App() {
         
         {role === 'lib' && <Library onSelect={x => createRoom(x.questions, x.allowJokers, { templateId: x.id, sidebarMode: x.sidebarMode })} onEdit={quiz => { setEditingQuiz(quiz); setRole('setup'); }} onBack={() => setRole(null)} db={db}/>}
 
-        {(role === 'host' || role === 'beamer') && activeRoom && <MaybeBeamerFit on={role === 'beamer'} deps={[activeRoom.currentQuestionIndex, activeRoom.status]}><HostDashboard room={activeRoom} players={players} isBeamer={role === 'beamer'} onReveal={revealAnswer} onNext={async () => {
-            const last = activeRoom.currentQuestionIndex >= activeRoom.questions.length -1;
-            const nextIdx = activeRoom.currentQuestionIndex + 1;
-            const curQ = activeRoom.questions[activeRoom.currentQuestionIndex];
-            const batch = writeBatch(db);
-            for(const p of players) {
-              batch.update(doc(db,'players',p.id),{currentAnswer:null, corrected:false, wasCorrect:null, currentAwardedPoints:0, isBullseye: false, stepLockedIn: null});
-            }
-            const elapsed = logElapsedFields(activeRoom);
-            // Neue Runde: Punktestand merken – daraus ergibt sich die Rangliste „nur diese Runde“
-            const nextQ = activeRoom.questions[nextIdx];
-            const roundSnap = !last && nextQ?.type === 'round' && !(activeRoom.roundTotals || {})[nextIdx]
-              ? { [`roundTotals.${nextIdx}`]: Object.fromEntries(getSortedTeams(players, activeRoom).map(t => [t.name, t.totalScore])) } : {};
-            batch.update(doc(db,'rooms',currentRoomCode),{
-              ...elapsed,
-              ...roundSnap,
-              status:last?'finished':'active',
-              currentQuestionIndex:last?activeRoom.currentQuestionIndex:nextIdx,
-              currentStepIndex: 0,
-              slideStep: 0,
-              regattaPhase: null,
-              regattaRaceId: null,
-              questPhase: null,
-              glasenPhase: null,
-      arcadePhase: null,
-              timeLeft:activeRoom.questions[nextIdx]?.timer || 0, 
-              buzzerWinner: null, 
-              buzzerReaction: null,
-              buzzerLockedOut: [],
-              geoStage: null,
-              timerPaused: false,
-              ...(last ? { podiumStep: 0 } : {}),
-              // Stand beim Zwischenstand merken – der nächste Zwischenstand animiert von hier aus
-              ...(curQ?.type === 'break' ? { lastRanking: getSortedTeams(players, activeRoom).map(t => ({ name: t.name, score: t.totalScore })) } : {})
-            });
-            await batch.commit();
-            if (last) {
-              const key = `timeLog.${activeRoom.currentQuestionIndex}`;
-              saveRunToTemplate(activeRoom, { ...(activeRoom.timeLog || {}), ...(elapsed[key] !== undefined ? { [activeRoom.currentQuestionIndex]: elapsed[key] } : {}) });
-            }
-        }} onPrev={goPrev} soundOn={soundOn && !(role === 'host' && moderatorMode)} moderatorMode={moderatorMode} onCorrect={manualCorrect} onBuzzerCorrect={handleBuzzerHost} onBuzzerWrongContinue={handleBuzzerWrongContinue} db={db}/></MaybeBeamerFit>}
+        {(role === 'host' || role === 'beamer') && activeRoom && <MaybeBeamerFit on={role === 'beamer'} deps={[activeRoom.currentQuestionIndex, activeRoom.status]}><HostDashboard room={activeRoom} players={players} isBeamer={role === 'beamer'} onReveal={revealAnswer} onNext={() => advance()} onPrev={() => goPrev()} soundOn={soundOn && !(role === 'host' && moderatorMode)} moderatorMode={moderatorMode} onCorrect={manualCorrect} onBuzzerCorrect={handleBuzzerHost} onBuzzerWrongContinue={handleBuzzerWrongContinue} db={db}/></MaybeBeamerFit>}
 
         {role === 'player' && activeRoom && <PlayerDashboard room={activeRoom} player={myProfile} players={players} onZoomStop={async sec => {
             await updateDoc(doc(db, 'players', user.uid), { [`zoomStops.${activeRoom.currentQuestionIndex}`]: sec });
@@ -516,6 +535,7 @@ export default function App() {
 
         {role === 'observer' && activeRoom && <ObserverDashboard room={activeRoom} players={players} />}
 
+        {role === 'host' && activeRoom && showJump && <JumpModal room={activeRoom} onJump={jumpTo} onClose={() => setShowJump(false)} />}
         {role === 'host' && activeRoom && showScoreAdjust && <ScoreAdjustModal room={activeRoom} players={players} onClose={() => setShowScoreAdjust(false)} />}
         {role === 'beamer' && activeRoom && activeRoom.showJoinCode && activeRoom.status !== 'lobby' && activeRoom.status !== 'finished' && <JoinCodeBadge code={activeRoom.id} />}
 

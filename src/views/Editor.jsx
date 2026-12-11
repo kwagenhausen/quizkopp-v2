@@ -303,6 +303,12 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
     await flushSave();
     onCreate(qs, allowJokers, { templateId: quizIdRef.current, sidebarMode });
   };
+  // Testraum ab einer bestimmten Folie (z.B. um hintere Runden zu testen)
+  const startFrom = async (i) => {
+    if (!window.confirm(`Testraum ab „${getItemTitle(qs[i])}“ starten? Alles davor wird übersprungen. Zeiten dieses Tests werden nicht gespeichert.`)) return;
+    await flushSave();
+    onCreate(qs, allowJokers, { templateId: quizIdRef.current, sidebarMode, startIndex: i, isTest: true });
+  };
   const goBack = async () => {
     if (!title.trim() && qs.some(q => (q.q || '').trim() || q.imgUrl) && !window.confirm('Dein Quiz hat noch keinen Titel und wurde deshalb nicht gespeichert. Trotzdem verlassen?')) return;
     await flushSave();
@@ -1012,6 +1018,11 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
               <button onClick={() => { const theme = getItemTheme(q); const isGame = isGameItem(q); setQs(prev => prev.map(x => (!['slide', 'round', 'break'].includes(x.type) && isGameItem(x) === isGame) ? { ...x, slideBg: theme } : x)); showToast(`🎨 ${SLIDE_THEMES[getItemTheme(q)].label} für alle ${isGameItem(q) ? 'Games' : 'Fragen'} übernommen`); }}
                 className="ml-auto text-xs font-bold text-slate-500 hover:text-[#14284B] underline">für alle {isGameItem(q) ? 'Games' : 'Fragen'} übernehmen</button>
             </div>
+          )}
+
+          {/* Ab hier testen */}
+          {selectedIndex > 0 && (
+            <button onClick={() => startFrom(selectedIndex)} className="w-full flex items-center justify-center gap-2 text-sm font-bold text-[#14284B] bg-white border-2 border-dashed border-[#DCC7A0] hover:border-[#D4A12A] rounded-xl px-4 py-2.5">▶︎ Ab hier testen <span className="font-normal text-slate-400">– startet einen Testraum mit dieser Folie</span></button>
           )}
 
           {/* Dauer */}
