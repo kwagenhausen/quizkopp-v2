@@ -4,7 +4,7 @@ import { Bell, CheckCircle, ChevronLeft, ChevronRight, Clock, Download, Maximize
 import { GeoMap, MapErrorBoundary } from '../components/GeoMap';
 import { AnimatedRanking, Confetti, LifeRingTimer, Podium, QuizImage, RegattaRanking, ScaledStage, TeamAvatar, TextSlide, ZoomImage, useZoomProgress } from '../components/ui';
 import { db } from '../firebase';
-import { TEAM_STYLES, calculateDistance, countOrderCorrect, downloadCSV, fmtPts, getMediaType, getOrderItems, getOrderShuffle, getPlayerStyle, getPodiumGroups, getPodiumSize, getQuestionNumber, getQuestionTotal, getRoundNumber, getSolutionText, getSortedTeams, getTeamId, getYouTubeEmbedUrl, isGameItem, isInfoItem, isManualGraded, isSlideLike, toggleFullscreen, getJokerScope, getRoundIdx, getRoundRanking, jokerUsedInScope, usedJokerAt } from '../lib/helpers';
+import { TEAM_STYLES, calculateDistance, countOrderCorrect, downloadCSV, fmtPts, getMediaType, getOrderItems, getOrderShuffle, getPlayerStyle, getPodiumGroups, getPodiumSize, getQuestionNumber, getQuestionTotal, getRoundNumber, getRoundProgress, getSolutionText, getSortedTeams, getTeamId, getYouTubeEmbedUrl, isGameItem, isInfoItem, isManualGraded, isSlideLike, toggleFullscreen, getJokerScope, getRoundIdx, getRoundRanking, jokerUsedInScope, usedJokerAt } from '../lib/helpers';
 import { preloadImages } from '../lib/images';
 import { getItemTitle, getTypeInfo } from '../lib/questionTypes';
 import { Sound } from '../lib/sound';
@@ -450,7 +450,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
           <div className="lg:col-span-3 space-y-6">
             <div className="bg-[#FFFBF3] p-6 rounded-3xl border border-[#E6D6B8] shadow-2xl">
               <div className="flex justify-between items-center mb-4 text-sm font-bold text-slate-400 uppercase tracking-widest">
-                <span>{getTypeInfo(q.type).icon} {q.type === 'round' ? `Runde ${getRoundNumber(room.questions, room.currentQuestionIndex)}` : getTypeInfo(q.type).label}</span>
+                <span className="flex items-center gap-3 flex-wrap">{getTypeInfo(q.type).icon} {q.type === 'round' ? `Runde ${getRoundNumber(room.questions, room.currentQuestionIndex)}` : getTypeInfo(q.type).label}{q.type !== 'round' && <RoundProgressLine questions={room.questions} idx={room.currentQuestionIndex} />}</span>
                 <span>📺 So sieht es der Beamer</span>
               </div>
               <div className="rounded-2xl overflow-hidden bg-black">
@@ -568,7 +568,18 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
           <div className={`${stageClass(getItemTheme(q))} bg-[#FFFBF3] p-8 md:p-12 rounded-3xl border border-[#E6D6B8] shadow-2xl relative flex-grow flex flex-col overflow-hidden`}>
             <div className="flex justify-between items-center mb-8">
                <div className="flex flex-wrap items-center gap-3">
-                 <span className="text-lg font-bold text-slate-400 uppercase tracking-widest bg-slate-50 px-4 py-2 rounded-full border border-[#EFE3CC]">Frage {getQuestionNumber(room.questions, room.currentQuestionIndex)}/{getQuestionTotal(room.questions)}</span>
+                 {(() => {
+                   const rp = getRoundProgress(room.questions, room.currentQuestionIndex);
+                   if (!rp) return <span className="text-lg font-bold text-slate-400 uppercase tracking-widest bg-slate-50 px-4 py-2 rounded-full border border-[#EFE3CC]">Frage {getQuestionNumber(room.questions, room.currentQuestionIndex)}/{getQuestionTotal(room.questions)}</span>;
+                   return (
+                     <span className="flex items-center gap-3 bg-slate-50 pl-2 pr-4 py-1.5 rounded-full border border-[#EFE3CC]">
+                       <span className="text-sm font-black tracking-widest uppercase px-3 py-1 rounded-full whitespace-nowrap" style={{ background: '#D4A12A', color: '#14284B' }}>Runde {rp.roundNo}<span className="opacity-60">/{rp.roundCount}</span></span>
+                       {rp.title && <span className="text-lg font-bold text-slate-400 truncate max-w-[22rem]">{rp.title}</span>}
+                       <span className="text-lg font-bold text-slate-400 whitespace-nowrap">· Frage {rp.qNo}/{rp.qCount}</span>
+                       <span className="hidden md:flex gap-1">{Array.from({ length: rp.qCount }).map((_, k) => <span key={k} className="w-2.5 h-2.5 rounded-full" style={{ background: k < rp.qNo ? '#D4A12A' : 'rgba(148,163,184,0.45)' }} />)}</span>
+                     </span>
+                   );
+                 })()}
                  {getJokerScope(room, room.currentQuestionIndex) && (() => {
                    const n = players.filter(p => usedJokerAt(p, room.currentQuestionIndex)).length;
                    return (
@@ -1002,6 +1013,23 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
   );
 }
 
+// --- Wo stehen wir? „Runde 2/10 · Frage 3/6“ – für Regie und Moderationsansicht ---
+export function RoundProgressLine({ questions, idx, dark = false }) {
+  const rp = getRoundProgress(questions, idx);
+  if (!rp) return null;
+  const cur = questions[idx];
+  const isQ = cur && !isInfoItem(cur);
+  const rest = cur?.type === 'round' ? `${rp.qCount} Fragen` : isQ ? `Frage ${rp.qNo}/${rp.qCount}` : rp.qNo >= rp.qCount ? `alle ${rp.qCount} Fragen gespielt` : `nach Frage ${rp.qNo}/${rp.qCount}`;
+  return (
+    <div className="flex items-center gap-2 flex-wrap normal-case tracking-normal">
+      <span className="text-xs font-black tracking-widest uppercase px-2.5 py-1 rounded-full whitespace-nowrap" style={{ background: '#D4A12A', color: '#14284B' }}>Runde {rp.roundNo}/{rp.roundCount}</span>
+      {rp.title && <span className={`text-sm font-bold truncate max-w-[12rem] ${dark ? 'text-slate-200' : 'text-[#14284B]'}`}>{rp.title}</span>}
+      <span className={`text-sm font-bold whitespace-nowrap ${dark ? 'text-slate-300' : 'text-slate-500'}`}>· {rest}</span>
+      {rp.qCount > 0 && <span className="flex gap-1">{Array.from({ length: rp.qCount }).map((_, k) => <span key={k} className="w-2 h-2 rounded-full" style={{ background: k < rp.qNo ? '#D4A12A' : 'rgba(148,163,184,0.45)' }} />)}</span>}
+    </div>
+  );
+}
+
 // --- REGIE-PANEL: nur in der Moderatoren-Ansicht auf deinem Laptop ---
 export function RegiePanel({ q, nextQ, room }) {
   if (!q) return null;
@@ -1009,8 +1037,9 @@ export function RegiePanel({ q, nextQ, room }) {
     <div className="bg-slate-800 text-white p-6 rounded-3xl shadow-xl space-y-5">
       <div className="flex items-center justify-between">
         <h3 className="text-sm font-black tracking-widest text-[#B9A274] uppercase">🎤 Regie</h3>
-        <span className="text-xs text-slate-400">{room.currentQuestionIndex + 1} / {room.questions.length}</span>
+        <span className="text-xs text-slate-400">Folie {room.currentQuestionIndex + 1} / {room.questions.length}</span>
       </div>
+      <RoundProgressLine questions={room.questions} idx={room.currentQuestionIndex} dark />
       {!isInfoItem(q) && (
         <div>
           <div className="text-xs font-bold uppercase tracking-widest text-emerald-300 mb-1">✅ Lösung</div>
