@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { ArrowDown, ArrowUp, CheckCircle, Clock, Pause, Play, Trophy } from 'lucide-react';
 import { GeoMap, MapErrorBoundary } from '../components/GeoMap';
 import { Confetti, LifeRingTimer, QuizImage, TeamAvatar, ZoomImage, useZoomProgress } from '../components/ui';
-import { calculateDistance, countOrderCorrect, fmtPts, getMediaType, getOrderItems, getOrderShuffle, getPlayerStyle, getPodiumSize, getQuestionNumber, getRoundNumber, getSortedTeams, getTeamId, isInfoItem, isManualGraded, isRankRevealed, isSlideLike, getJokerScope, jokerUsedInScope, usedJokerAt, vibrate } from '../lib/helpers';
+import { calculateDistance, countOrderCorrect, fmtPts, getMediaType, getOrderItems, getOrderShuffle, getPlayerStyle, getPodiumSize, getQuestionNumber, getRoundNumber, getRoundProgress, getSortedTeams, getTeamId, isInfoItem, isManualGraded, isRankRevealed, isSlideLike, getJokerScope, jokerUsedInScope, usedJokerAt, vibrate } from '../lib/helpers';
 import { FitStage, SlideCanvas, getSlideLayout } from '../components/Slides';
 import { RegattaPlayerView } from '../components/Regatta';
 import { QuestPlayerView } from '../components/Quest';
@@ -212,7 +212,7 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
     return (
       <div className="max-w-md mx-auto space-y-6 text-center text-[#14284B]">
         <div className="flex justify-between items-center text-xs font-bold text-slate-400 uppercase tracking-widest mb-6">
-            <span>Frage {getQuestionNumber(room.questions, room.currentQuestionIndex)}</span>
+            <span>{(() => { const rp = getRoundProgress(room.questions, room.currentQuestionIndex); return rp ? `Runde ${rp.roundNo} · Frage ${rp.qNo}/${rp.qCount}` : `Frage ${getQuestionNumber(room.questions, room.currentQuestionIndex)}`; })()}</span>
             <span className="text-[#D4A12A]">Persönliche Punkte: {player.score}</span>
         </div>
         
@@ -279,7 +279,7 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
   return (
     <div className="max-w-md mx-auto space-y-6 text-[#14284B]">
       <div className="flex justify-between items-center text-xs font-bold text-slate-400 uppercase tracking-widest">
-        <span className="flex items-center gap-2"><TeamAvatar style={getPlayerStyle(player, players)} size="xs" /> Frage {getQuestionNumber(room.questions, room.currentQuestionIndex)}</span>
+        <span className="flex items-center gap-2"><TeamAvatar style={getPlayerStyle(player, players)} size="xs" /> {(() => { const rp = getRoundProgress(room.questions, room.currentQuestionIndex); return rp ? `Runde ${rp.roundNo} · Frage ${rp.qNo}/${rp.qCount}` : `Frage ${getQuestionNumber(room.questions, room.currentQuestionIndex)}`; })()}</span>
         {getJokerScope(room, room.currentQuestionIndex) && !isJokerActiveNow && !jokerUsedInScope(player, getJokerScope(room, room.currentQuestionIndex)) && <span className="text-amber-500 font-black bg-amber-50 px-2 py-1 rounded">🌟 JOKER MÖGLICH</span>}
         {isJokerActiveNow && <span className="text-amber-600 font-black animate-pulse bg-amber-100 px-2 py-1 rounded">🌟 x2</span>}
         {q.timer === 0 && <span className="flex items-center gap-1 text-[#D4A12A]"><Clock size={12}/> ∞</span>}
@@ -373,6 +373,7 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
                           />
                       </MapErrorBoundary>
                   </div>
+                  <p className="text-xs text-slate-500 text-center -mt-1">{v && v.lat ? '📍 Die Nadelspitze zählt. Zum Feinjustieren reinzoomen und den Pin am Kopf verschieben.' : 'Tippe auf die Karte, um deine Pinnnadel zu setzen.'}</p>
                   <button onClick={()=>onAnswer(v)} disabled={!v || !v.lat} className="w-full bg-[#D4A12A] text-white py-4 rounded-2xl font-bold shadow-md disabled:opacity-50">
                       Pin einloggen
                   </button>

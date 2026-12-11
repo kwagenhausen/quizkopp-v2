@@ -3,23 +3,40 @@ import L from 'leaflet';
 import 'leaflet/dist/leaflet.css';
 
 // --- ABSOLUT SICHERE CSS-ICONS ---
+// Pinnnadel: Die Nadelspitze sitzt exakt auf der Koordinate, der Kopf schwebt darüber –
+// so verdeckt weder der Kopf noch der Finger die Stelle, um die es geht.
+const NEEDLE = 26; // Länge der Nadel unter dem Kopf (px)
+const headSizeOf = (opts = {}) => opts.emoji ? (opts.winner ? 40 : 32) : (opts.winner ? 30 : 24);
+// Abstand von der Spitze bis zur Oberkante des Kopfes – für Namensschilder über dem Pin
+export const pinTopOffset = (opts = {}) => headSizeOf(opts) + 6 + NEEDLE + 4;
+
+const needleHtml = ({ color, ring, size, border, emoji, drop }) => {
+    const w = size + border * 2;
+    const H = w + NEEDLE;
+    return `<div class="${drop ? 'geo-pin-drop' : ''}" style="position:relative;left:-${w / 2}px;top:-${H}px;width:${w}px;height:${H}px;">`
+        + `<div style="position:absolute;left:50%;bottom:0;width:3px;height:${NEEDLE + 4}px;margin-left:-1.5px;background:linear-gradient(#14284B,#475569);border-radius:2px;box-shadow:1px 0 0 rgba(255,255,255,.7),-1px 0 0 rgba(255,255,255,.7);"></div>`
+        + `<div style="position:absolute;left:50%;bottom:-4px;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:#14284B;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.35);box-sizing:border-box;"></div>`
+        + `<div style="position:absolute;left:0;top:0;width:${w}px;height:${w}px;box-sizing:border-box;border-radius:50%;background:${color};border:${border}px solid ${ring};box-shadow:0 4px 8px rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;font-size:${Math.round(size * 0.55)}px;line-height:1;">${emoji || ''}</div>`
+        + `</div>`;
+};
+
 export const getPinIcon = (isTarget = false, opts = {}) => {
     if (typeof window === 'undefined') return null;
-    if (!isTarget && opts.emoji) {
-        // Spieler-Pin: Team-Tier im Kreis in Teamfarbe (Gewinner mit goldenem Ring)
-        const size = opts.winner ? 40 : 32;
-        const ring = opts.winner ? '#FACC15' : 'white';
+    if (isTarget) {
+        // Ziel: Zielscheibe, deren Mittelpunkt genau auf dem Ziel liegt
+        const size = 30;
         return L.divIcon({
             className: 'custom-css-pin',
-            html: `<div class="${opts.drop ? 'geo-pin-drop' : ''}" style="background-color: ${opts.color || '#D4A12A'}; width: ${size}px; height: ${size}px; border-radius: 50%; border: ${opts.winner ? 4 : 3}px solid ${ring}; box-shadow: 0 4px 8px rgba(0,0,0,0.45); position: relative; top: -${size / 2}px; left: -${size / 2}px; display: flex; align-items: center; justify-content: center; font-size: ${Math.round(size * 0.55)}px; line-height: 1;">${opts.emoji}</div>`,
+            html: `<div class="${opts.drop ? 'geo-pin-drop' : ''}" style="position:relative;left:-${size / 2}px;top:-${size / 2}px;width:${size}px;height:${size}px;box-sizing:border-box;border-radius:50%;background:#DC2626;border:3px solid #fff;box-shadow:0 4px 6px rgba(0,0,0,.4);display:flex;align-items:center;justify-content:center;"><div style="width:14px;height:14px;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;"><div style="width:6px;height:6px;border-radius:50%;background:#DC2626;"></div></div></div>`,
             iconSize: [0, 0]
         });
     }
-    const size = isTarget || opts.winner ? 30 : 24;
-    const color = isTarget ? '#DC2626' : (opts.winner ? '#FACC15' : (opts.color || '#D4A12A'));
+    const size = headSizeOf(opts);
+    const color = opts.emoji ? (opts.color || '#D4A12A') : (opts.winner ? '#FACC15' : (opts.color || '#D4A12A'));
+    const ring = opts.winner && opts.emoji ? '#FACC15' : 'white';
     return L.divIcon({
         className: 'custom-css-pin',
-        html: `<div class="${opts.drop ? 'geo-pin-drop' : ''}" style="background-color: ${color}; width: ${size}px; height: ${size}px; border-radius: 50%; border: 3px solid white; box-shadow: 0 4px 6px rgba(0,0,0,0.4); position: relative; top: -${size / 2}px; left: -${size / 2}px;"></div>`,
+        html: needleHtml({ color, ring, size, border: opts.winner && opts.emoji ? 4 : 3, emoji: opts.emoji, drop: opts.drop }),
         iconSize: [0, 0]
     });
 };
@@ -158,6 +175,8 @@ export const GeoMap = ({ lat, lng, onMapClick, isTarget = false, playerPins = []
     const playerElementsRef = useRef({ markers: [], lines: [] });
     const timersRef = useRef([]);
     const prevStageRef = useRef(stage);
+    const onMapClickRef = useRef(onMapClick);
+    onMapClickRef.current = onMapClick;
 
     const wantedBase = (readOnly && stage === 'target') ? 'real' : mapStyle;
 
@@ -200,7 +219,7 @@ export const GeoMap = ({ lat, lng, onMapClick, isTarget = false, playerPins = []
         if (onMapClick && !readOnly) {
             map.on('click', (e) => {
                 // Nur nackte Koordinaten weitergeben, verhindert Abstürze!
-                onMapClick({ lat: e.latlng.lat, lng: e.latlng.lng });
+                if (onMapClickRef.current) onMapClickRef.current({ lat: e.latlng.lat, lng: e.latlng.lng });
             });
         }
 
@@ -237,7 +256,15 @@ export const GeoMap = ({ lat, lng, onMapClick, isTarget = false, playerPins = []
             return;
         }
         if (!markerRef.current) {
-            markerRef.current = L.marker([lat, lng], { icon: getPinIcon(isTarget, { drop: readOnly }), zIndexOffset: 1000 }).addTo(map);
+            const canDrag = !readOnly && !!onMapClickRef.current;
+            markerRef.current = L.marker([lat, lng], { icon: getPinIcon(isTarget, { drop: readOnly }), zIndexOffset: 1000, draggable: canDrag, autoPan: true }).addTo(map);
+            if (canDrag) {
+                // Pin am Kopf greifen und verschieben – die Spitze bleibt dabei sichtbar
+                markerRef.current.on('dragend', (e) => {
+                    const ll = e.target.getLatLng();
+                    if (onMapClickRef.current) onMapClickRef.current({ lat: ll.lat, lng: ll.lng });
+                });
+            }
             if (readOnly && isTarget) {
                 markerRef.current.bindTooltip('🎯 Ziel', { permanent: true, direction: 'top', offset: [0, -18], className: 'geo-label geo-label-target' });
             }
@@ -267,7 +294,7 @@ export const GeoMap = ({ lat, lng, onMapClick, isTarget = false, playerPins = []
         // Pins mit Namensschild setzen
         const entries = pins.map(p => {
             const m = L.marker([p.lat, p.lng], { icon: getPinIcon(false, { drop: stage === 'pins', emoji: p.emoji, color: p.color }) })
-                .bindTooltip(p.name, { permanent: true, direction: 'top', offset: [0, -14], className: 'geo-label' })
+                .bindTooltip(p.name, { permanent: true, direction: 'top', offset: [0, -pinTopOffset({ emoji: p.emoji })], className: 'geo-label' })
                 .addTo(map);
             playerElementsRef.current.markers.push(m);
             return { p, m };
@@ -308,6 +335,8 @@ export const GeoMap = ({ lat, lng, onMapClick, isTarget = false, playerPins = []
                 m.setZIndexOffset(900);
                 m.setTooltipContent(`🏆 ${p.name} · ${formatKm(p.dist)}`);
                 m.getTooltip()?.getElement()?.classList.add('geo-label-winner');
+                const tt = m.getTooltip();
+                if (tt) { tt.options.offset = [0, -pinTopOffset({ emoji: p.emoji, winner: true })]; try { tt.update(); } catch (e) {} }
             });
         }, startAt + sorted.length * step + (animate ? 500 : 0));
     }, [pinsKey, lat, lng, readOnly, stage]);
