@@ -383,3 +383,19 @@ export const getRoundRanking = (teams, room) => {
   rows.forEach(t => { t.rank = 1 + rows.filter(o => o.totalScore > t.totalScore).length; });
   return { rows, roundIdx: r, title: r >= 0 ? (room.questions[r].q || 'Diese Runde') : 'Bisher' };
 };
+
+// Wo stehen wir? Runde x von y und Frage a von b innerhalb der Runde (null, wenn das Quiz keine Runden hat)
+export const getRoundProgress = (questions, idx) => {
+  const qs = questions || [];
+  const r = getRoundIdx(qs, idx);
+  if (r < 0) return null;
+  let end = qs.findIndex((x, j) => j > r && x.type === 'round'); if (end === -1) end = qs.length;
+  const inRound = qs.slice(r + 1, end).map((x, k) => ({ x, i: r + 1 + k })).filter(o => !isInfoItem(o.x));
+  return {
+    roundNo: qs.slice(0, r + 1).filter(x => x.type === 'round').length,
+    roundCount: qs.filter(x => x.type === 'round').length,
+    title: (qs[r].q || '').trim(),
+    qNo: inRound.filter(o => o.i <= idx).length,
+    qCount: inRound.length,
+  };
+};
