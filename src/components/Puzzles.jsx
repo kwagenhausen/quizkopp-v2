@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useResolvedImage } from '../lib/images';
 import { checkGridEntry, countGridSolutions, gridSums, isSlideSolved, makeGrid, shuffleSlide, slideMove } from '../lib/puzzles';
 import { vibrate } from '../lib/helpers';
@@ -37,14 +37,26 @@ export function SlidePuzzle({ riddle, state, setState, onSolved, disabled }) {
   const tiles = state?.tiles?.length === n * n ? state.tiles : start;
   const moves = state?.moves || 0;
   const [peek, setPeek] = useState(false);
+  const [nums, setNums] = useState(false);
   const solved = isSlideSolved(tiles);
+
+  // Gelöst → einmalig melden
+  const firedRef = useRef(false);
+  const onSolvedRef = useRef(onSolved);
+  onSolvedRef.current = onSolved;
+  useEffect(() => {
+    if (!solved || firedRef.current) return;
+    firedRef.current = true;
+    vibrate([60, 40, 120]);
+    const t = setTimeout(() => onSolvedRef.current && onSolvedRef.current(), 900);
+    return () => clearTimeout(t);
+  }, [solved]);
 
   const tap = (pos) => {
     if (disabled || solved) return;
     const next = slideMove(tiles, n, pos);
     if (!next) { vibrate(20); return; }
     setState({ tiles: next, moves: moves + 1 });
-    if (isSlideSolved(next)) { vibrate([60, 40, 120]); setTimeout(onSolved, 900); }
   };
 
   if (!img) return <div className="w-full aspect-square rounded-2xl bg-slate-100 animate-pulse flex items-center justify-center text-slate-400 font-bold">Puzzle lädt …</div>;
@@ -66,6 +78,7 @@ export function SlidePuzzle({ riddle, state, setState, onSolved, disabled }) {
                 backgroundPosition: `${(tc / (n - 1)) * 100}% ${(tr / (n - 1)) * 100}%`,
                 borderRadius: solved ? 0 : 6, boxShadow: solved ? 'none' : 'inset 0 0 0 1px rgba(255,255,255,0.35)',
               }} />
+              {nums && !solved && <span className="absolute top-1 left-1 min-w-[1.4rem] h-[1.4rem] px-1 rounded-full text-xs font-black flex items-center justify-center" style={{ background: 'rgba(20,40,75,.85)', color: '#fff' }}>{t + 1}</span>}
             </button>
           );
         })}
@@ -76,10 +89,11 @@ export function SlidePuzzle({ riddle, state, setState, onSolved, disabled }) {
         <div className="flex items-center justify-between gap-2 text-sm">
           <span className="text-slate-400 font-bold">{moves} Züge</span>
           <button onPointerDown={() => setPeek(true)} onPointerUp={() => setPeek(false)} onPointerLeave={() => setPeek(false)} className="px-3 py-2 rounded-xl bg-[#F4E9D4] font-bold text-[#14284B]">👁️ Gedrückt halten: Vorlage</button>
+          <button onClick={() => setNums(x => !x)} className={`px-3 py-2 rounded-xl font-bold ${nums ? 'bg-[#14284B] text-white' : 'bg-slate-100 text-slate-500'}`} title="Nummern auf den Teilen ein/aus">#</button>
           <button onClick={() => { if (window.confirm('Puzzle neu mischen?')) setState({ tiles: start, moves: 0 }); }} className="px-3 py-2 rounded-xl bg-slate-100 font-bold text-slate-500">🔄</button>
         </div>
       )}
-      {!solved && <p className="text-xs text-slate-400 text-center">Tippt auf ein Teil neben der Lücke, um es zu verschieben.</p>}
+      {!solved && <p className="text-xs text-slate-400 text-center">Tippt auf ein Teil neben der Lücke, um es zu verschieben. Am Ende bleibt das Feld unten rechts frei. Mit # seht ihr die Nummern der Teile (1 = oben links).</p>}
     </div>
   );
 }
