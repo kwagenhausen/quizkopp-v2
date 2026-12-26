@@ -18,6 +18,7 @@ import { GridEditor } from '../components/Puzzles';
 import { TimingModal, timingStatus } from '../components/TimingPanel';
 import { estimateItemSeconds, estimateQuiz, fmtDuration, fmtItem, getTiming, lastRun } from '../lib/timing';
 import { QuestImportModal, QuestPromptModal, QuestReviseModal } from '../components/QuestAI';
+import { QuestionSwapModal, QuizAIModal } from '../components/QuizAI';
 
 // Alte Quizze (Joker pro Quiz bei markierten Fragen) auf Joker pro Runde umstellen
 const migrateJokers = (items, allowJokers) => {
@@ -38,6 +39,8 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
   const [selectedKey, setSelectedKey] = useState(null);
   const [picker, setPicker] = useState(null);        // { mode: 'add' | 'change' }
   const [showSettings, setShowSettings] = useState(false);
+  const [showQuizAI, setShowQuizAI] = useState(false);
+  const [swapKey, setSwapKey] = useState(null);
   const [timing, setTiming] = useState(() => getTiming(initialQuiz?.timing));
   const [showTiming, setShowTiming] = useState(false);
   const [learnStats, setLearnStats] = useState(null); // gelernte Zeiten aus echten Quizabenden
@@ -368,6 +371,7 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
             <span className="text-xs text-slate-400 ml-1">ändern</span>
           </button>
           <span className="text-sm text-slate-400 font-medium">{selectedIndex + 1} von {qs.length}{isQuestion && ` · Frage ${getQuestionNumber(qs, selectedIndex)}`}</span>
+          {isQuestion && <button onClick={() => setSwapKey(q._key)} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-[#F8EFDF] text-[#14284B] hover:bg-[#F0E3C8]" title="Diese Frage per KI-Prompt ersetzen">🔁 Mit KI tauschen</button>}
           <div className="ml-auto flex gap-1">
             <button onClick={() => moveItem(q._key, -1)} disabled={selectedIndex === 0} className="p-2 rounded-lg text-slate-400 hover:bg-[#F8EFDF] disabled:opacity-30" title="Nach oben"><ArrowUp size={18}/></button>
             <button onClick={() => moveItem(q._key, 1)} disabled={selectedIndex === qs.length - 1} className="p-2 rounded-lg text-slate-400 hover:bg-[#F8EFDF] disabled:opacity-30" title="Nach unten"><ArrowDown size={18}/></button>
@@ -1148,9 +1152,21 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
             {st.text && <span className="text-[11px] font-semibold opacity-80">{timing.targetMinutes ? `Ziel ${fmtDuration(timing.targetMinutes * 60, true)} · ` : ''}{st.text}</span>}
           </button>
         ); })()}
+        <button onClick={() => setShowQuizAI(true)} className="px-4 py-3 rounded-xl border-2 border-[#D4A12A] text-[#14284B] font-bold hover:bg-amber-50 flex items-center gap-2" title="Ganzes Quiz per Bauplan und KI erstellen">✨ <span className="hidden sm:inline">KI-Quiz</span></button>
         <button onClick={() => setShowSettings(true)} className="px-4 py-3 rounded-xl border border-[#E6D6B8] text-slate-600 font-bold hover:bg-slate-50 flex items-center gap-2">⚙️ <span className="hidden sm:inline">Quiz-Einstellungen</span></button>
         <button onClick={startQuiz} className="bg-emerald-500 hover:bg-emerald-600 text-white px-6 py-3 rounded-xl font-bold shadow-md flex items-center gap-2"><Play size={18}/> Quiz starten</button>
       </div>
+
+      {qs.length <= 1 && !(qs[0]?.q || '').trim() && (
+        <button onClick={() => setShowQuizAI(true)} className="w-full mb-6 text-left rounded-3xl p-6 bg-[#14284B] text-[#F4E9D4] shadow-xl hover:shadow-2xl transition-shadow flex items-center gap-5">
+          <span className="text-5xl">✨</span>
+          <span className="flex-1">
+            <span className="block text-2xl font-bold text-[#D4A12A]">Quiz mit KI erstellen</span>
+            <span className="block opacity-80">Runden, Fragetypen, Spiele und Folien auswählen – Prompt kopieren – Antwort einfügen – fertig ist der Entwurf. Gern auch aus einer gespeicherten Vorlage.</span>
+          </span>
+          <span className="text-3xl">→</span>
+        </button>
+      )}
 
       <div className="grid lg:grid-cols-[340px_1fr] gap-6 items-start">
         {/* Ablaufliste */}
@@ -1264,6 +1280,29 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
         <TypePicker title={picker.mode === 'add' ? 'Was möchtest du hinzufügen?' : 'Typ ändern'} currentType={picker.mode === 'change' ? selected?.type : null}
           onPick={picker.mode === 'add' ? addItem : changeType} onClose={() => setPicker(null)} />
       )}
+
+      {showQuizAI && <QuizAIModal hasContent={qs.some(x => !isInfoItem(x) && (x.q || '').trim())} onClose={() => setShowQuizAI(false)} onApply={(res, mode) => {
+        if (mode === 'replace' && qs.some(x => (x.q || '').trim()) && !window.confirm('Das aktuelle Quiz wird durch das KI-Quiz ersetzt. Fortfahren?')) return;
+        setQs(prev => mode === 'append' ? [...prev, ...res.items] : res.items);
+        if (mode === 'replace' || !title.trim()) { if (res.title && !title.trim()) setTitle(res.title); }
+        setSelectedKey(res.items[0]?._key || null);
+        setShowQuizAI(false);
+        showToast(`✨ ${res.questionCount} Fragen in ${res.roundCount} Runden übernommen`);
+      }} />}
+
+      {swapKey && (() => {
+        const i = qs.findIndex(x => x._key === swapKey);
+        const item = qs[i];
+        if (!item) return null;
+        const r = qs.slice(0, i).map(x => x.type).lastIndexOf('round');
+        let end = qs.findIndex((x, j) => j > i && x.type === 'round'); if (end === -1) end = qs.length;
+        const others = qs.slice(r + 1, end).filter(x => x._key !== swapKey && !isInfoItem(x) && (x.q || '').trim()).map(x => x.q.trim()).slice(0, 15);
+        return <QuestionSwapModal q={item} ctx={{ roundName: r >= 0 ? qs[r].q : '', others }} onClose={() => setSwapKey(null)} onApply={(n) => {
+          setQs(prev => prev.map(x => x._key === swapKey ? { ...n, _key: x._key, timer: n.timer || x.timer, ...(n.type === x.type && x.imgUrl ? { imgUrl: x.imgUrl } : {}) } : x));
+          setSwapKey(null);
+          showToast('🔁 Frage ersetzt', null);
+        }} />;
+      })()}
 
       {questAI && (() => {
         const item = qs.find(x => x._key === questAI.key);
