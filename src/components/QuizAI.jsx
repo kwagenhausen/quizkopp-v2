@@ -30,6 +30,21 @@ export const AI_GAMES = [
   { key: 'glasen', label: '⏱️ Glasen' },
   { key: 'regatta', label: '🚣 Ruder-Regatta' },
 ];
+// Kurzanleitung für die Rundenfolie, wenn eine Runde nur eine Fragelogik hat
+export const HOWTO = {
+  multiple: ['Vier Antworten – eine davon ist richtig.', 'Tippt eure Antwort an, bevor die Zeit abläuft.'],
+  text: ['Tippt eure Antwort ins Feld und schickt sie ab.', 'Kleine Tippfehler sind kein Problem.'],
+  estimation: ['Gebt eine Zahl ein – so genau wie möglich.', 'Wer am nächsten dran ist, holt die Punkte.'],
+  order: ['Bringt die Einträge in die richtige Reihenfolge.', 'Mit den Pfeilen hoch und runter schieben, dann einloggen.'],
+  geo: ['Tippt auf die Karte, um euren Pin zu setzen.', 'Zum Feinjustieren reinzoomen und den Pin verschieben.', 'Wer am nächsten dran ist, gewinnt.'],
+  step: ['Die Hinweise kommen nacheinander – vom schweren zum leichten.', 'Je früher ihr richtig liegt, desto mehr Punkte.'],
+  swarm: ['Hier gibt es keine richtige Antwort!', 'Punkte gibt es, wenn ihr so antwortet wie die meisten.'],
+  buzzer: ['Wer zuerst buzzert, darf antworten.', 'Falsch? Dann sind die anderen dran.'],
+  zoom: ['Das Bild zoomt langsam heraus.', 'Wer es zuerst erkennt, tippt die Antwort ein.'],
+};
+const TYP_NAME = { multiple: 'multiple', text: 'text', estimation: 'schaetzen', order: 'reihenfolge', geo: 'geo', step: 'stufen', swarm: 'schwarm', buzzer: 'buzzer', zoom: 'zoom' };
+const typeLabel = (k) => (AI_QTYPES.find(t => t.key === k)?.label || k).replace(/\s*\(.*\)$/, '');
+
 const DIFF = {
   leicht: 'leicht – Allgemeinwissen, das die meisten draufhaben',
   mittel: 'mittel – gute Mischung, jede Frage hat eine faire Chance',
@@ -40,15 +55,24 @@ const DIFF = {
 export const DEFAULT_BLUEPRINT = {
   theme: '', audience: 'Erwachsene beim Kneipenquiz, gemischtes Publikum', difficulty: 'mittel',
   rounds: 4, perRound: 6, types: ['multiple', 'text', 'estimation', 'order', 'geo'], timer: 30,
+  mixMode: 'mixed', roundHowto: true,
   roundSpecs: [], intro: true, rules: true, roundEnd: true, standings: false, pauseAfter: 0,
   funFacts: true, hostNotes: true, wishes: '',
 };
-const spec = (bp, i) => ({ theme: '', count: bp.perRound, game: 'none', joker: true, ...(bp.roundSpecs?.[i] || {}) });
+const spec = (bp, i) => {
+  const s = { theme: '', count: bp.perRound, game: 'none', joker: true, ...(bp.roundSpecs?.[i] || {}) };
+  // Eine Logik pro Runde: ohne eigene Wahl werden die erlaubten Typen der Reihe nach verteilt
+  if (!s.qtypeManual || !AI_QTYPES.some(t => t.key === s.qtype)) s.qtype = (bp.types || [])[i % Math.max(1, (bp.types || []).length)] || 'multiple';
+  return s;
+};
+const isSingle = (bp) => bp.mixMode === 'single';
+const roundTypes = (bp) => (isSingle(bp) ? [...new Set(Array.from({ length: bp.rounds }, (_, i) => spec(bp, i).qtype))] : bp.types);
 
 // ---------- Prompt ----------
 export const buildQuizPrompt = (bp) => {
-  const types = AI_QTYPES.filter(t => bp.types.includes(t.key)).map(t => t.key);
-  const typName = { multiple: 'multiple', text: 'text', estimation: 'schaetzen', order: 'reihenfolge', geo: 'geo', step: 'stufen', swarm: 'schwarm', buzzer: 'buzzer', zoom: 'zoom' };
+  const single = isSingle(bp);
+  const types = AI_QTYPES.filter(t => roundTypes(bp).includes(t.key)).map(t => t.key);
+  const typName = TYP_NAME;
   const rounds = Array.from({ length: bp.rounds }, (_, i) => spec(bp, i));
   const total = rounds.reduce((n, r) => n + Number(r.count || 0), 0);
   const formats = {
@@ -65,7 +89,8 @@ export const buildQuizPrompt = (bp) => {
   const questGames = rounds.map((r, i) => (r.game === 'quest' ? i + 1 : null)).filter(Boolean);
   const roundLines = rounds.map((r, i) => {
     const game = r.game !== 'none' ? ` · danach Spiel: ${AI_GAMES.find(g => g.key === r.game)?.label.replace(/^\S+\s/, '')}` : '';
-    return `- Runde ${i + 1}: ${r.theme ? `Thema „${r.theme}“` : 'Thema frei – schlag ein passendes vor'} · ${r.count} Fragen${game}`;
+    const logic = single ? `NUR ${{ multiple: 'Multiple-Choice', text: 'Freitext', estimation: 'Schätz', order: 'Reihenfolge', geo: 'Geo', step: 'Stufen-Rätsel', swarm: 'Schwarm', buzzer: 'Buzzer', zoom: 'Bild-Zoom' }[r.qtype]}-Fragen ("typ": "${TYP_NAME[r.qtype]}") · ` : '';
+    return `- Runde ${i + 1}: ${logic}${r.theme ? `Thema „${r.theme}“` : 'Thema frei – schlag ein passendes vor'} · ${r.count} Fragen${game}`;
   }).join('\n');
 
   return `Du bist Quiz-Autor für „Der Quizkopp“ – maritime Quizevents aus Hamburg mit norddeutschem Humor („Moin!“, „Klar Schiff!“).
@@ -77,7 +102,11 @@ RAHMEN
 - Schwierigkeit: ${DIFF[bp.difficulty] || bp.difficulty}
 - ${bp.rounds} Runden, insgesamt ${total} Fragen:
 ${roundLines}
-- Erlaubte Fragetypen (abwechslungsreich mischen, keine Runde nur mit einem Typ): ${types.map(t => typName[t]).join(', ')}
+${single
+  ? `- WICHTIG: Jede Runde hat genau EINE Fragelogik (siehe oben) – alle Fragen einer Runde haben denselben "typ". So müssen die Teams die Bedienung nur einmal pro Runde lernen.
+- Gib jeder Runde einen griffigen Namen, der Logik und Thema verbindet (z.B. „Pin-Pong: Städte der Welt“ oder „Schätzen wie die Profis“).
+- Abwechslung entsteht innerhalb der Runde über die Themen: jede Frage aus einem anderen Wissensgebiet, wenn kein Rundenthema vorgegeben ist.`
+  : `- Erlaubte Fragetypen (abwechslungsreich mischen, keine Runde nur mit einem Typ): ${types.map(t => typName[t]).join(', ')}`}
 ${bp.wishes ? `- Meine Wünsche: ${bp.wishes}\n` : ''}
 QUALITÄT – BITTE STRENG PRÜFEN
 - Jede Frage muss eindeutig und faktisch korrekt sein. Prüfe jede Antwort zweimal. Bist du bei einer Frage nicht ganz sicher, setze "unsicher": true – ich prüfe sie dann selbst.
@@ -111,7 +140,7 @@ Schreib zuerst 2–3 Sätze zu deiner Idee. Danach das komplette Quiz als EIN JS
   ]
 }
 \`\`\`
-Wichtig: genau ${bp.rounds} Runden mit der angegebenen Fragenzahl, nur die erlaubten Fragetypen, gültiges JSON (doppelte Anführungszeichen, keine Kommentare).`;
+Wichtig: genau ${bp.rounds} Runden mit der angegebenen Fragenzahl, ${single ? 'pro Runde nur der vorgegebene Fragetyp' : 'nur die erlaubten Fragetypen'}, gültiges JSON (doppelte Anführungszeichen, keine Kommentare).`;
 };
 
 // ---------- Antwort einlesen ----------
@@ -219,8 +248,17 @@ export const parseQuizImport = (raw, bp) => {
   let questionCount = 0;
   rounds.forEach((r, i) => {
     const sp = spec(bp, i);
-    items.push({ ...createItem('round'), q: String(pick(r, 'name', 'titel', 'title') || `Runde ${i + 1}`).trim(), jokerRound: sp.joker !== false });
+    const roundItem = { ...createItem('round'), q: String(pick(r, 'name', 'titel', 'title') || `Runde ${i + 1}`).trim(), jokerRound: sp.joker !== false };
+    if (isSingle(bp) && bp.roundHowto !== false) {
+      roundItem.note = `${(AI_QTYPES.find(t => t.key === sp.qtype)?.label || '').split(' ')[0]} So geht's in dieser Runde:`;
+      roundItem.slideBullets = HOWTO[sp.qtype] || ['', '', ''];
+    }
+    items.push(roundItem);
     const qs = (pick(r, 'fragen', 'questions') || []).map(f => mapAiQuestion(f, bp)).filter(Boolean);
+    if (isSingle(bp)) {
+      const off = qs.filter(x => x.type !== sp.qtype).length;
+      if (off) warnings.push(`Runde ${i + 1}: ${off} Frage(n) mit anderem Typ als ${typeLabel(sp.qtype)} – bitte prüfen.`);
+    }
     if (!qs.length) warnings.push(`Runde ${i + 1} enthält keine verwertbaren Fragen.`);
     qs.forEach(x => {
       if (x.hostNotes && x.hostNotes.includes('⚠️')) warnings.push(`Bitte prüfen: „${(x.q || '').slice(0, 60)}“`);
@@ -350,7 +388,7 @@ export function QuizAIModal({ hasContent, onApply, onClose }) {
 
   useEffect(() => { getDoc(BP_DOC()).then(sn => { if (sn.exists()) setSaved(sn.data().items || {}); }).catch(() => {}); }, []);
   const set = (patch) => setBp(b => ({ ...b, ...patch }));
-  const setSpec = (i, patch) => setBp(b => { const specs = Array.from({ length: b.rounds }, (_, k) => spec(b, k)); specs[i] = { ...specs[i], ...patch }; return { ...b, roundSpecs: specs }; });
+  const setSpec = (i, patch) => setBp(b => { const specs = Array.from({ length: b.rounds }, (_, k) => spec(b, k)); specs[i] = { ...specs[i], ...patch, ...(patch.qtype ? { qtypeManual: true } : {}) }; return { ...b, roundSpecs: specs }; });
 
   const saveTpl = async () => {
     const name = tplName.trim(); if (!name) return;
@@ -409,15 +447,28 @@ export function QuizAIModal({ hasContent, onApply, onClose }) {
             <div><Lbl>Timer (Sek., 0 = aus)</Lbl><input type="number" min="0" max="180" value={bp.timer} onChange={e => set({ timer: num(e.target.value, 0, 180, 30) })} className="w-full bg-slate-50 p-3 rounded-xl border border-[#E6D6B8] text-center font-bold" /></div>
           </div>
           <div>
-            <Lbl>Fragetypen, die vorkommen dürfen</Lbl>
+            <Lbl>Fragelogik in den Runden</Lbl>
+            <div className="grid sm:grid-cols-2 gap-2">
+              <button onClick={() => set({ mixMode: 'mixed' })} className={`text-left p-3 rounded-xl border-2 ${!isSingle(bp) ? 'border-[#D4A12A] bg-amber-50' : 'border-[#E6D6B8] bg-white'}`}>
+                <div className="font-bold text-[#14284B]">🎲 Bunt gemischt</div><div className="text-xs text-slate-500">Jede Runde ein Thema, darin wechseln die Fragetypen.</div>
+              </button>
+              <button onClick={() => set({ mixMode: 'single' })} className={`text-left p-3 rounded-xl border-2 ${isSingle(bp) ? 'border-[#D4A12A] bg-amber-50' : 'border-[#E6D6B8] bg-white'}`}>
+                <div className="font-bold text-[#14284B]">🎯 Eine Logik pro Runde</div><div className="text-xs text-slate-500">z.B. eine Geo-Runde, eine Schätz-Runde – die Bedienung wird nur einmal erklärt.</div>
+              </button>
+            </div>
+            {isSingle(bp) && <div className="mt-2"><Check on={bp.roundHowto !== false} onChange={v => set({ roundHowto: v })}>📋 Kurzanleitung („So geht's“) automatisch auf die Rundenfolie</Check></div>}
+          </div>
+          <div>
+            <Lbl>{isSingle(bp) ? 'Fragetypen – werden der Reihe nach auf die Runden verteilt (unten pro Runde änderbar)' : 'Fragetypen, die vorkommen dürfen'}</Lbl>
             <div className="flex flex-wrap gap-2">{AI_QTYPES.map(t => <Chip key={t.key} on={bp.types.includes(t.key)} onClick={() => set({ types: bp.types.includes(t.key) ? bp.types.filter(x => x !== t.key) : [...bp.types, t.key] })}>{t.label}</Chip>)}</div>
           </div>
           <div>
             <Lbl>Runden im Detail ({total} Fragen insgesamt)</Lbl>
             <div className="space-y-2">
               {Array.from({ length: bp.rounds }, (_, i) => spec(bp, i)).map((r, i) => (
-                <div key={i} className="grid grid-cols-[3rem_minmax(0,1fr)_4.5rem_minmax(0,12rem)_auto] gap-2 items-center bg-slate-50 rounded-xl p-2">
+                <div key={i} className={`grid ${isSingle(bp) ? 'grid-cols-[3rem_minmax(0,10rem)_minmax(0,1fr)_4.5rem_minmax(0,11rem)_auto]' : 'grid-cols-[3rem_minmax(0,1fr)_4.5rem_minmax(0,12rem)_auto]'} gap-2 items-center bg-slate-50 rounded-xl p-2`}>
                   <span className="text-sm font-black text-slate-400 text-center">R{i + 1}</span>
+                  {isSingle(bp) && <select value={r.qtype} onChange={e => setSpec(i, { qtype: e.target.value })} className="bg-white p-2 rounded-lg border-2 border-[#D4A12A] text-sm font-bold text-[#14284B]" title="Fragelogik dieser Runde">{AI_QTYPES.map(t => <option key={t.key} value={t.key}>{typeLabel(t.key)}</option>)}</select>}
                   <input value={r.theme} onChange={e => setSpec(i, { theme: e.target.value })} placeholder="Thema (leer = KI schlägt vor)" className="bg-white p-2 rounded-lg border border-[#E6D6B8] text-sm outline-none focus:border-[#D4A12A]" />
                   <input type="number" min="1" max="15" value={r.count} onChange={e => setSpec(i, { count: num(e.target.value, 1, 15, bp.perRound) })} className="bg-white p-2 rounded-lg border border-[#E6D6B8] text-sm text-center font-bold" title="Fragen in dieser Runde" />
                   <select value={r.game} onChange={e => setSpec(i, { game: e.target.value })} className="bg-white p-2 rounded-lg border border-[#E6D6B8] text-sm">{AI_GAMES.map(g => <option key={g.key} value={g.key}>{g.label}</option>)}</select>
