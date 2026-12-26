@@ -19,6 +19,8 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
   const initialAnswer = () => q.type === 'geo' ? null : q.type === 'order' ? getOrderShuffle(q) : '';
   const [v, setV] = useState(initialAnswer);
   const [geoBet, setGeoBet] = useState(null); // 🎯 Umkreis-Wette: gewählte Stufe { km, points }
+  const [answerIdx, setAnswerIdx] = useState(room.currentQuestionIndex); // zu welcher Frage gehören v / geoBet?
+  const freshAnswer = answerIdx === room.currentQuestionIndex;
   const zoomProgress = useZoomProgress(room, q);
   const [qStartTime, setQStartTime] = useState(Date.now());
   const sortedTeams = getSortedTeams(players, room);
@@ -26,6 +28,7 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
   useEffect(() => {
     setV(initialAnswer());
     setGeoBet(null);
+    setAnswerIdx(room.currentQuestionIndex);
     setQStartTime(Date.now()); 
   }, [room.currentQuestionIndex, q.type]);
 
@@ -398,14 +401,14 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
                       <MapErrorBoundary>
                           <GeoMap 
                               key={`player-${room.currentQuestionIndex}`}
-                              lat={v?.lat} 
-                              lng={v?.lng} 
+                              lat={freshAnswer ? v?.lat : undefined} 
+                              lng={freshAnswer ? v?.lng : undefined} 
                               isTarget={false} 
                               onMapClick={setV} 
                               hideLabels={true} 
                               mapStyle={q.mapStyle || 'comic'}
                               startView={q.startView || 'europe'}
-                              circleKm={isGeoBet(q) && v && v.lat ? geoBet?.km : null}
+                              circleKm={freshAnswer && isGeoBet(q) && v && v.lat ? geoBet?.km : null}
                           />
                       </MapErrorBoundary>
                   </div>

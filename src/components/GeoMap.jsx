@@ -297,9 +297,13 @@ export const GeoMap = ({ lat, lng, onMapClick, isTarget = false, playerPins = []
 
     // 🎯 Umkreis-Wette: Kreis um den eigenen Pin (Handy)
     const lastCircleKm = useRef(null);
+    const circleFirstRun = useRef(true);
     useEffect(() => {
         const map = mapRef.current;
         if (!map) return;
+        // Beim Wechsel zur nächsten Frage stehen im allerersten Durchlauf noch Pin + Kreis der VORHERIGEN Frage an –
+        // dann nicht dorthin fliegen, sondern im Start-Ausschnitt der neuen Frage bleiben.
+        if (circleFirstRun.current) { circleFirstRun.current = false; lastCircleKm.current = circleKm; }
         const ok = circleKm > 0 && lat != null && lng != null && !isNaN(lat);
         if (!ok) { if (circleRef.current) { circleRef.current.remove(); circleRef.current = null; } return; }
         if (!circleRef.current) {
