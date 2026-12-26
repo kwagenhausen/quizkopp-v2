@@ -75,16 +75,32 @@ export const MAP_VIEWS = {
     oceania:   { label: '🌏 Australien & Ozeanien', bounds: [[-48, 110], [0, 180]] },
 };
 
-// Landflächen (ohne Ländergrenzen) von Natural Earth – wird nur einmal geladen
-export const LAND_GEOJSON_URL = 'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_land.geojson';
+// Landflächen (ohne Ländergrenzen) von Natural Earth – wird nur einmal geladen.
+// Mehrere Quellen: Fällt eine aus (Handynetz, Inhaltsblocker, GitHub-Drosselung), wird die nächste probiert.
+export const LAND_GEOJSON_URLS = [
+    'https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@master/geojson/ne_50m_land.geojson',
+    'https://raw.githubusercontent.com/nvkelso/natural-earth-vector/master/geojson/ne_50m_land.geojson',
+    'https://cdn.jsdelivr.net/gh/nvkelso/natural-earth-vector@master/geojson/ne_110m_land.geojson',
+];
+export const LAND_GEOJSON_URL = LAND_GEOJSON_URLS[0];
 
 export let landPromise = null;
 
+const fetchWithTimeout = (url, ms) => {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), ms) : null;
+    return fetch(url, ctrl ? { signal: ctrl.signal } : undefined)
+        .then(res => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
+        .then(data => { if (!data || !Array.isArray(data.features) || !data.features.length) throw new Error('leere Daten'); return data; })
+        .finally(() => { if (timer) clearTimeout(timer); });
+};
+
 export const loadLandGeoJSON = () => {
     if (!landPromise) {
-        landPromise = fetch(LAND_GEOJSON_URL)
-            .then(res => { if (!res.ok) throw new Error('HTTP ' + res.status); return res.json(); })
-            .catch(err => { landPromise = null; throw err; });
+        landPromise = LAND_GEOJSON_URLS.reduce(
+            (chain, url) => chain.catch(() => fetchWithTimeout(url, 12000)),
+            Promise.reject(new Error('start'))
+        ).catch(err => { landPromise = null; throw err; });
     }
     return landPromise;
 };
@@ -160,7 +176,12 @@ export const setBaseLayer = (map, mapDom, style, groupRef, fade = false) => {
             // Grünes Land
             L.geoJSON(data, { ...base, style: { color: '#3F9E22', weight: 1, opacity: 1, fillColor: '#5CC032', fillOpacity: 1 } }).addTo(group);
         })
-        .catch(e => console.error('Konnte die Landflächen nicht laden:', e));
+        .catch(e => {
+            // Keine Quelle erreichbar → lieber Satellitenbild als eine komplett blaue Karte
+            console.error('Konnte die Landflächen nicht laden – wechsle auf Satellit:', e);
+            if (closed || groupRef.current !== group) return;
+            setBaseLayer(map, mapDom, 'satellite', groupRef);
+        });
 };
 
 // --- DIE NATIVE, CRASH-SICHERE ALL-IN-ONE KARTE ---
