@@ -9,6 +9,7 @@ import { applySwarmDelta, computeSwarmResult } from './lib/swarm';
 import { JoinCodeBadge, ScoreAdjustModal } from './components/ScoreAdjust';
 import { MaybeBeamerFit } from './components/BeamerFit';
 import { JumpModal } from './components/JumpPanel';
+import { PlayerManageModal } from './components/PlayerManage';
 import { buildRun, logElapsedFields } from './lib/timing';
 import { getStopSec, getZoomPoints, isZoomStop } from './lib/zoomStop';
 import { AdminLogin, AdminPanel, Library, LoginView } from './views/AdminViews';
@@ -22,7 +23,7 @@ export default function App() {
   const [user, setUser] = useState(null);
   const [role, setRole] = useState(null); 
   const [loading, setLoading] = useState(true);
-  const [activeRoom, setActiveRoom] = useState(null);
+  const [activeRoomRaw, setActiveRoom] = useState(null);
   const [roomMissing, setRoomMissing] = useState(false);
   const [roomPlayers, setRoomPlayers] = useState([]);
   const [currentRoomCode, setCurrentRoomCode] = useState('');
@@ -87,8 +88,13 @@ export default function App() {
     return () => { unsubR(); unsubP(); };
   }, [user, currentRoomCode]);
 
-  const players = [...roomPlayers].sort((a,b) => b.score - a.score);
+  const allPlayers = [...roomPlayers].sort((a,b) => b.score - a.score);
+  // 🚪 Rausgenommene Spieler spielen nicht mehr mit – ihre Punkte bleiben aber im Ranking (über room._out)
+  const players = allPlayers.filter(p => !p.kicked);
+  const outPlayers = allPlayers.filter(p => p.kicked);
+  const activeRoom = activeRoomRaw ? { ...activeRoomRaw, _out: outPlayers } : activeRoomRaw;
   const myProfile = roomPlayers.find(p => p.id === user?.uid);
+  const [showPlayers, setShowPlayers] = useState(false);
 
   const roomExists = async (code) => (await getDoc(doc(db, 'rooms', code))).exists();
   const leaveRoom = () => { setRole(null); setCurrentRoomCode(''); setRoomMissing(false); };
@@ -446,6 +452,7 @@ export default function App() {
           <div className="flex items-center gap-4">
           {role === 'host' && activeRoom && activeRoom.isTest && <span className="text-xs font-black text-amber-700 bg-amber-100 px-2 py-1 rounded-full" title="Testraum – Zeiten werden nicht gespeichert">🧪 TEST</span>}
           {role === 'host' && activeRoom && <button onClick={() => setShowJump(true)} className="flex items-center gap-1 text-sm font-bold px-3 py-1 rounded-full text-slate-400 hover:text-[#2B4470] transition-colors" title="Zu einer beliebigen Folie springen">⤵︎ <span className="hidden md:inline">Springen</span></button>}
+          {role === 'host' && activeRoom && <button onClick={() => setShowPlayers(true)} className="flex items-center gap-1 text-sm font-bold px-3 py-1 rounded-full text-slate-400 hover:text-[#2B4470] transition-colors" title="Spieler verwalten – wer nicht mehr mitspielt, rausnehmen">👥 <span className="hidden md:inline">Spieler</span>{outPlayers.length > 0 && <span className="text-xs text-red-500">·{outPlayers.length}🚪</span>}</button>}
           {role === 'host' && activeRoom && activeRoom.status !== 'lobby' && <button onClick={() => setShowScoreAdjust(true)} className="flex items-center gap-1 text-sm font-bold px-3 py-1 rounded-full text-slate-400 hover:text-[#2B4470] transition-colors" title="Punkte anpassen – Kulanz, Nachzügler, Internet-Aussetzer">✏️ <span className="hidden md:inline">Punkte</span></button>}
           {role === 'host' && <button onClick={toggleModerator} className={`flex items-center gap-1 text-sm font-bold px-3 py-1 rounded-full transition-colors ${moderatorMode ? 'bg-slate-800 text-white' : 'text-slate-400 hover:text-[#2B4470]'}`} title="Moderatoren-Ansicht: Lösung, Notizen & Vorschau – der Beamer läuft in einem eigenen Fenster"><Mic size={18}/> <span className="hidden md:inline">{moderatorMode ? 'Moderation an' : 'Moderation'}</span></button>}
           {(role === 'host' || role === 'beamer') && <button onClick={toggleSound} className="text-slate-400 hover:text-[#2B4470] transition-colors" title={soundOn ? 'Sound ausschalten' : 'Sound einschalten'}>{soundOn ? <Volume2 size={20}/> : <VolumeX size={20}/>}</button>}
@@ -514,7 +521,14 @@ export default function App() {
 
         {(role === 'host' || role === 'beamer') && activeRoom && <MaybeBeamerFit on={role === 'beamer'} deps={[activeRoom.currentQuestionIndex, activeRoom.status]}><HostDashboard room={activeRoom} players={players} isBeamer={role === 'beamer'} onReveal={revealAnswer} onNext={() => advance()} onPrev={() => goPrev()} soundOn={soundOn && !(role === 'host' && moderatorMode)} moderatorMode={moderatorMode} onCorrect={manualCorrect} onBuzzerCorrect={handleBuzzerHost} onBuzzerWrongContinue={handleBuzzerWrongContinue} db={db}/></MaybeBeamerFit>}
 
-        {role === 'player' && activeRoom && <PlayerDashboard room={activeRoom} player={myProfile} players={players} onZoomStop={async sec => {
+        {role === 'player' && activeRoom && myProfile?.kicked && (
+          <div className="text-center py-14 bg-[#FFFBF3] rounded-3xl border border-[#E6D6B8] shadow-xl max-w-md mx-auto text-[#14284B] px-6">
+            <div className="text-6xl mb-5">🚪</div>
+            <h2 className="text-2xl font-bold mb-2">Du bist nicht mehr im Spiel</h2>
+            <p className="text-slate-500">Der Quizmaster hat dich aus dieser Runde genommen. Eure bisherigen Punkte bleiben im Ranking. Falls das ein Versehen war, sag kurz am Tresen Bescheid.</p>
+          </div>
+        )}
+        {role === 'player' && activeRoom && !myProfile?.kicked && <PlayerDashboard room={activeRoom} player={myProfile} players={players} onZoomStop={async sec => {
             await updateDoc(doc(db, 'players', user.uid), { [`zoomStops.${activeRoom.currentQuestionIndex}`]: sec });
         }} onAnswer={async v => {
             await updateDoc(doc(db,'players',user.uid),{
@@ -536,6 +550,7 @@ export default function App() {
         {role === 'observer' && activeRoom && <ObserverDashboard room={activeRoom} players={players} />}
 
         {role === 'host' && activeRoom && showJump && <JumpModal room={activeRoom} onJump={jumpTo} onClose={() => setShowJump(false)} />}
+        {role === 'host' && activeRoom && showPlayers && <PlayerManageModal room={activeRoom} allPlayers={allPlayers} onClose={() => setShowPlayers(false)} />}
         {role === 'host' && activeRoom && showScoreAdjust && <ScoreAdjustModal room={activeRoom} players={players} onClose={() => setShowScoreAdjust(false)} />}
         {role === 'beamer' && activeRoom && activeRoom.showJoinCode && activeRoom.status !== 'lobby' && activeRoom.status !== 'finished' && <JoinCodeBadge code={activeRoom.id} />}
 

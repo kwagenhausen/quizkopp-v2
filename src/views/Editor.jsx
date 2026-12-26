@@ -11,7 +11,7 @@ import { EditorPreview } from './EditorPreview';
 import { SLIDE_LAYOUTS, SLIDE_THEMES, getItemTheme, getSlideLayout } from '../components/Slides';
 import { QUEST_BONUS_MODES, getQuestBonusMode, makeRiddle, makeStage } from '../components/Quest';
 import { SWARM_SCORING } from '../lib/swarm';
-import { GEO_MODES, getGeoMode, getGeoRankPoints, getGeoTiers, getGeoTopPoints } from '../lib/geoScoring';
+import { GEO_MODES, getGeoBetTiers, getGeoMode, getGeoRankPoints, getGeoTiers, getGeoTopPoints } from '../lib/geoScoring';
 import { getZoomAnswerSeconds, getZoomMode, getZoomSeconds, getZoomTiers } from '../lib/zoomStop';
 import { RIDDLE_TYPES, getRiddleKind, isRiddlePlayable, makeGrid } from '../lib/puzzles';
 import { GridEditor } from '../components/Puzzles';
@@ -996,6 +996,22 @@ export function HostSetup({ onCreate, onBack, db, initialQuiz }) {
                     ))}
                     {getGeoTiers(q).length < 6 && <button onClick={() => { const all = getGeoTiers(q); const last = all[all.length - 1]; updateItem(q._key, { geoTiers: [...all, { km: (last?.km || 100) * 2, points: Math.max(0, (last?.points || 1) - 1) }] }); }} className="text-xs font-bold text-[#14284B]">＋ Stufe</button>}
                     <p className="text-xs text-slate-500">Weiter weg als die letzte Stufe = 0 Punkte. Die Stufen werden automatisch nach km sortiert.</p>
+                  </div>
+                )}
+                {getGeoMode(q) === 'bet' && (
+                  <div className="space-y-2">
+                    {getGeoBetTiers(q).map((t, ti, all) => (
+                      <div key={ti} className="flex items-center gap-2 text-sm">
+                        <span className="text-slate-500 w-14">Kreis</span>
+                        <input type="number" min="1" className="w-24 bg-white p-1.5 rounded-lg border border-[#E6D6B8] text-center font-bold" value={t.km} onChange={e => updateItem(q._key, { geoBetTiers: all.map((x, xi) => xi === ti ? { ...x, km: Math.max(1, parseFloat(e.target.value) || 1) } : x) })} />
+                        <span className="text-slate-500">km Radius →</span>
+                        <input type="number" min="0" max="20" className="w-16 bg-white p-1.5 rounded-lg border border-[#E6D6B8] text-center font-bold" value={t.points} onChange={e => updateItem(q._key, { geoBetTiers: all.map((x, xi) => xi === ti ? { ...x, points: Math.max(0, parseInt(e.target.value) || 0) } : x) })} />
+                        <span className="text-slate-500">Punkte</span>
+                        {all.length > 2 && <button onClick={() => updateItem(q._key, { geoBetTiers: all.filter((_, xi) => xi !== ti) })} className="text-slate-300 hover:text-red-500 px-1">✕</button>}
+                      </div>
+                    ))}
+                    {getGeoBetTiers(q).length < 4 && <button onClick={() => { const all = getGeoBetTiers(q); const last = all[all.length - 1]; updateItem(q._key, { geoBetTiers: [...all, { km: (last?.km || 100) + 100, points: Math.max(0, (last?.points || 1) - 1) }] }); }} className="text-xs font-bold text-[#14284B]">＋ Stufe</button>}
+                    <p className="text-xs text-slate-500">Die Teams wählen auf dem Handy eine Stufe – der Kreis erscheint um ihren Pin. Ziel im Kreis = Punkte der Stufe, sonst 0. Tipp: Bei großen Ländern oder Kontinent-Fragen lieber großzügige Kreise wählen.</p>
                   </div>
                 )}
               </div>

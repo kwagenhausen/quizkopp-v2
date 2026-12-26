@@ -5,6 +5,7 @@ import { TeamAvatar } from './ui';
 import { getTeamId, getTeamStyle, vibrate } from '../lib/helpers';
 import { Sound } from '../lib/sound';
 import { FlagMemoGame, HeringGame, SeagullGame, FLAG_SET } from './ArcadeGames';
+import { ArcadeDemo } from './ArcadeDemo';
 
 // --- SPIELHALLE: Mini-Games, die jedes Handy selbst spielt ---
 // Der Quizmaster gibt frei, jedes Gerät spielt (ggf. mehrere Versuche), der beste Wert des Teams zählt.
@@ -97,13 +98,17 @@ export function ArcadeHostView({ room, q, players, isBeamer, soundOn, onNext, is
       </div>
 
       {phase === 'ready' && (
-        <div className="bg-[#14284B] text-[#F4E9D4] rounded-3xl p-10 text-center space-y-4">
-          <div className="text-8xl">{info.icon}</div>
-          <p className="text-3xl font-bold leading-snug max-w-3xl mx-auto">{info.howto}</p>
-          {q.type === 'flags' && (
-            <div className="flex justify-center gap-3 pt-2">{FLAG_SET.slice(0, getFlagCount(q)).map(f => <span key={f.key} className="w-16 h-11 rounded overflow-hidden shadow-lg">{f.svg}</span>)}</div>
-          )}
-          <p className="text-xl opacity-70">{settings} · Die besten drei Teams bekommen 3 · 2 · 1 Punkte</p>
+        <div className="bg-[#14284B] text-[#F4E9D4] rounded-3xl p-8 grid grid-cols-[minmax(0,400px)_minmax(0,1fr)] gap-10 items-center">
+          <div className="text-[#14284B]"><ArcadeDemo type={q.type} big /></div>
+          <div className="space-y-5">
+            <div className="text-xs font-black tracking-[0.25em] opacity-60">SO GEHT'S</div>
+            <p className="text-3xl font-bold leading-snug">{info.howto}</p>
+            {q.type === 'flags' && (
+              <div className="flex flex-wrap gap-2">{FLAG_SET.slice(0, getFlagCount(q)).map(f => <span key={f.key} className="w-14 h-10 rounded overflow-hidden shadow-lg">{f.svg}</span>)}</div>
+            )}
+            <p className="text-xl opacity-70">{settings} · Die besten drei Teams bekommen 3 · 2 · 1 Punkte</p>
+            <p className="text-lg font-bold text-[#D4A12A]">Auf geht's, sobald der Quizmaster startet – dann tippt jedes Handy auf „Spiel starten“.</p>
+          </div>
         </div>
       )}
 
@@ -164,6 +169,7 @@ export function ArcadePlayerView({ room, q, player }) {
   const mineSaved = player.arcade && player.arcade.id === room.arcadeId ? player.arcade : null;
   const [local, setLocal] = useState({ best: null, tries: 0, last: null, lastDetail: null, bestDetail: null });
   const [playing, setPlaying] = useState(false);
+  const [showDemo, setShowDemo] = useState(false);
   useEffect(() => { setLocal({ best: null, tries: 0, last: null, lastDetail: null, bestDetail: null }); setPlaying(false); }, [room.arcadeId]);
 
   // Stand vom Server übernehmen (z.B. nach Neuladen der Seite)
@@ -187,8 +193,9 @@ export function ArcadePlayerView({ room, q, player }) {
       <div className={`${card} py-12 px-6`}>
         <div className="text-6xl mb-4">{info.icon}</div>
         <h2 className="text-3xl mb-3">{info.title}</h2>
-        <p className="text-slate-500 text-lg">{info.howto}</p>
-        <p className="text-slate-400 mt-4 font-bold">Gleich geht's los – schaut nach vorne!</p>
+        <p className="text-slate-500 text-lg mb-5">{info.howto}</p>
+        <div className="text-left max-w-xs mx-auto"><ArcadeDemo type={q.type} /></div>
+        <p className="text-slate-400 mt-5 font-bold">Gleich geht's los – wartet auf den Startschuss!</p>
       </div>
     );
   }
@@ -220,6 +227,9 @@ export function ArcadePlayerView({ room, q, player }) {
       {left > 0 ? (
         <>
           {tries === 0 && <p className="text-slate-500">{info.howto}</p>}
+          {tries === 0 && (showDemo
+            ? <div className="text-left max-w-xs mx-auto"><ArcadeDemo type={q.type} /></div>
+            : <button onClick={() => setShowDemo(true)} className="text-sm font-bold text-slate-500 underline">▶ Demo nochmal ansehen</button>)}
           <button onClick={() => { Sound.unlock(); setPlaying(true); }} className="w-full bg-[#D4A12A] text-white py-5 rounded-2xl text-2xl font-bold shadow-lg">
             {tries === 0 ? '▶︎ Spiel starten' : `🔁 Nochmal (${left} Versuch${left === 1 ? '' : 'e'} übrig)`}
           </button>

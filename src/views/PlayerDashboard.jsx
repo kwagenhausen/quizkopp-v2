@@ -9,6 +9,7 @@ import { QuestPlayerView } from '../components/Quest';
 import { GlasenPlayerView } from '../components/Glasen';
 import { ARCADE_TYPES, ArcadePlayerView } from '../components/Arcade';
 import { computeSwarmResult } from '../lib/swarm';
+import { getGeoBetTiers, isGeoBet } from '../lib/geoScoring';
 import { fmtSec, getStopSec, isZoomStop } from '../lib/zoomStop';
 import { ZoomStopPlayer } from '../components/ZoomStop';
 
@@ -17,12 +18,14 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
   
   const initialAnswer = () => q.type === 'geo' ? null : q.type === 'order' ? getOrderShuffle(q) : '';
   const [v, setV] = useState(initialAnswer);
+  const [geoBet, setGeoBet] = useState(null); // 🎯 Umkreis-Wette: gewählte Stufe { km, points }
   const zoomProgress = useZoomProgress(room, q);
   const [qStartTime, setQStartTime] = useState(Date.now());
   const sortedTeams = getSortedTeams(players, room);
   
   useEffect(() => {
     setV(initialAnswer());
+    setGeoBet(null);
     setQStartTime(Date.now()); 
   }, [room.currentQuestionIndex, q.type]);
 
@@ -402,12 +405,30 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
                               hideLabels={true} 
                               mapStyle={q.mapStyle || 'comic'}
                               startView={q.startView || 'europe'}
+                              circleKm={isGeoBet(q) && v && v.lat ? geoBet?.km : null}
                           />
                       </MapErrorBoundary>
                   </div>
                   <p className="text-xs text-slate-500 text-center -mt-1">{v && v.lat ? '📍 Die Nadelspitze zählt. Zum Feinjustieren reinzoomen und den Pin am Kopf verschieben.' : 'Tippe auf die Karte, um deine Pinnnadel zu setzen.'}</p>
-                  <button onClick={()=>onAnswer(v)} disabled={!v || !v.lat} className="w-full bg-[#D4A12A] text-white py-4 rounded-2xl font-bold shadow-md disabled:opacity-50">
-                      Pin einloggen
+                  {isGeoBet(q) && (
+                    <div className={`rounded-2xl border border-[#E6D6B8] bg-[#FFFBF3] p-3 ${v && v.lat ? '' : 'opacity-50 pointer-events-none'}`}>
+                      <div className="text-xs font-black tracking-widest text-slate-500 text-center mb-2">🎯 WIE SICHER SEID IHR?</div>
+                      <div className="grid gap-2" style={{ gridTemplateColumns: `repeat(${getGeoBetTiers(q).length}, minmax(0,1fr))` }}>
+                        {getGeoBetTiers(q).map(t => {
+                          const on = geoBet && geoBet.km === t.km && geoBet.points === t.points;
+                          return (
+                            <button key={`${t.km}-${t.points}`} onClick={() => setGeoBet(t)} className={`rounded-xl py-2 px-1 border-2 transition-all ${on ? 'bg-[#14284B] border-[#14284B] text-white scale-105' : 'bg-white border-[#E6D6B8] text-[#14284B]'}`}>
+                              <div className="text-xl font-black leading-none">{t.points} P</div>
+                              <div className={`text-xs font-bold mt-1 ${on ? 'text-[#D4A12A]' : 'text-slate-500'}`}>{t.km} km</div>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <p className="text-[11px] text-slate-400 text-center mt-2">Kleiner Kreis = mehr Punkte. Liegt das Ziel im Kreis, gibt's die Punkte – sonst 0.</p>
+                    </div>
+                  )}
+                  <button onClick={()=>onAnswer(isGeoBet(q) ? { ...v, betKm: geoBet.km, betPoints: geoBet.points } : v)} disabled={!v || !v.lat || (isGeoBet(q) && !geoBet)} className="w-full bg-[#D4A12A] text-white py-4 rounded-2xl font-bold shadow-md disabled:opacity-50">
+                      {isGeoBet(q) && v && v.lat && !geoBet ? 'Erst Kreis wählen' : 'Pin einloggen'}
                   </button>
               </div>
           )}
@@ -441,18 +462,30 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
                          <span className="text-2xl font-black bg-[#FFFBF3] px-6 py-3 rounded-xl shadow-sm border border-slate-200 inline-block text-[#0E1D38]">
                              {calculateDistance(Number(q.targetLat) || 51.165, Number(q.targetLng) || 10.451, Number(player.currentAnswer.lat), Number(player.currentAnswer.lng)).toFixed(1)} km entfernt
                          </span>
+                         {isGeoBet(q) && player.currentAnswer.betKm && (
+                           <span className="block mt-3 text-sm font-bold text-slate-600">🎯 Eure Wette: {player.currentAnswer.betKm} km-Kreis für {player.currentAnswer.betPoints} {Number(player.currentAnswer.betPoints) === 1 ? 'Punkt' : 'Punkte'}</span>
+                         )}
                      </div>
                  )}
 
                  {q.type === 'order' && (
                      <div className="mt-6 text-left bg-[#FFFBF3] rounded-2xl p-4 border border-slate-200 text-[#14284B]">
-                         <span className="text-xs uppercase font-bold tracking-widest block mb-3 text-slate-500 text-center">
-                             Richtige Reihenfolge{Array.isArray(player.currentAnswer) ? ` – du hattest ${countOrderCorrect(q, player.currentAnswer)} von ${getOrderItems(q).length} richtig` : ''}
-                         </span>
-                         {getOrderItems(q).map((item, i) => {
-                             const ok = Array.isArray(player.currentAnswer) && player.currentAnswer[i] === i;
-                             return <div key={i} className="flex items-center gap-2 py-1 text-sm"><span className="w-6 font-black text-slate-400">{i + 1}.</span><span className="flex-1 font-medium">{item}</span><span>{Array.isArray(player.currentAnswer) ? (ok ? '✅' : '❌') : ''}</span></div>;
-                         })}
+                         <span className="text-xs uppercase font-bold tracking-widest block mb-1 text-slate-500 text-center">Eure Reihenfolge</span>
+                         {Array.isArray(player.currentAnswer) ? (
+                           <>
+                             <p className="text-center text-sm text-slate-500 mb-3">{countOrderCorrect(q, player.currentAnswer)} von {getOrderItems(q).length} richtig platziert – vergleicht mit dem Beamer!</p>
+                             {player.currentAnswer.map((itemIdx, pos) => {
+                                 const ok = itemIdx === pos;
+                                 return (
+                                   <div key={pos} className={`flex items-center gap-2 py-2 px-2 rounded-xl text-sm mb-1 ${ok ? 'bg-emerald-50' : 'bg-red-50'}`}>
+                                     <span className="w-6 font-black text-slate-400">{pos + 1}.</span>
+                                     <span className="flex-1 font-semibold">{getOrderItems(q)[itemIdx]}</span>
+                                     {ok ? <span className="text-emerald-600 font-black">✓</span> : <span className="text-red-600 font-bold text-xs text-right whitespace-nowrap">✗ gehört auf {itemIdx + 1}.</span>}
+                                   </div>
+                                 );
+                             })}
+                           </>
+                         ) : <p className="text-center text-sm text-slate-500">Keine Reihenfolge abgegeben.</p>}
                      </div>
                  )}
 

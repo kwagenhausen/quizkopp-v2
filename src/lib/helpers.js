@@ -89,20 +89,29 @@ export const getYouTubeEmbedUrl = (url) => {
 export const getSortedTeams = (players, room) => {
   if (!room || !players) return [];
   const teamsMap = {};
-  
-  players.forEach(p => {
+  // Rausgenommene Spieler (room._out, setzt App) behalten ihre Punkte – ihr Team landet ganz hinten
+  const out = (room._out || []).filter(o => !players.some(p => p.id === o.id));
+  const everyone = [...players, ...out];
+
+  everyone.forEach(p => {
       const tId = p.team && p.team.trim() !== "" ? p.team.trim() : p.name;
       if (!teamsMap[tId]) {
-          teamsMap[tId] = { name: tId, players: [], playerScoreSum: 0, estimationScore: room.teamScores?.[tId] || 0 };
+          teamsMap[tId] = { name: tId, players: [], playerScoreSum: 0, estimationScore: room.teamScores?.[tId] || 0, activeCount: 0 };
       }
-      teamsMap[tId].players.push(p);
-      teamsMap[tId].playerScoreSum += p.score;
+      if (!p.kicked) { teamsMap[tId].players.push(p); teamsMap[tId].activeCount++; }
+      teamsMap[tId].playerScoreSum += p.score || 0;
   });
 
-  Object.values(teamsMap).forEach(t => { t.totalScore = t.playerScoreSum + t.estimationScore; t.style = getTeamStyle(t.name, players); });
-  const all = Object.values(teamsMap);
-  all.forEach(t => { t.rank = 1 + all.filter(o => o.totalScore > t.totalScore + 1e-9).length; }); // geteilte Plätze
-  return Object.values(teamsMap).sort((a,b) => b.totalScore - a.totalScore);
+  Object.values(teamsMap).forEach(t => {
+    t.totalScore = t.playerScoreSum + t.estimationScore; t.style = getTeamStyle(t.name, everyone);
+    t.out = t.activeCount === 0;
+    if (t.out) t.players = everyone.filter(p => (p.team && p.team.trim() !== "" ? p.team.trim() : p.name) === t.name);
+  });
+  const active = Object.values(teamsMap).filter(t => !t.out).sort((a,b) => b.totalScore - a.totalScore);
+  const gone = Object.values(teamsMap).filter(t => t.out).sort((a,b) => b.totalScore - a.totalScore);
+  active.forEach(t => { t.rank = 1 + active.filter(o => o.totalScore > t.totalScore + 1e-9).length; }); // geteilte Plätze
+  gone.forEach(t => { t.rank = active.length + 1 + gone.filter(o => o.totalScore > t.totalScore + 1e-9).length; });
+  return [...active, ...gone];
 };
 
 export const generateRoomCode = () => {
@@ -379,8 +388,8 @@ export const getRoundRanking = (teams, room) => {
   const r = getRoundIdx(room?.questions, room?.currentQuestionIndex ?? 0);
   const base = (room?.roundTotals || {})[r] || {};
   const rows = teams.map(t => ({ ...t, totalScore: Math.round(((t.totalScore || 0) - (base[t.name] || 0)) * 10) / 10 }));
-  rows.sort((a, b) => b.totalScore - a.totalScore);
-  rows.forEach(t => { t.rank = 1 + rows.filter(o => o.totalScore > t.totalScore).length; });
+  rows.sort((a, b) => (a.out ? 1 : 0) - (b.out ? 1 : 0) || b.totalScore - a.totalScore); // Rausgenommene ans Ende
+  rows.forEach(t => { t.rank = 1 + rows.filter(o => (o.out ? 1 : 0) < (t.out ? 1 : 0) || ((o.out ? 1 : 0) === (t.out ? 1 : 0) && o.totalScore > t.totalScore)).length; });
   return { rows, roundIdx: r, title: r >= 0 ? (room.questions[r].q || 'Diese Runde') : 'Bisher' };
 };
 

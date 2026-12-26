@@ -184,7 +184,7 @@ export const AnimatedRanking = ({ teams, previous = [] }) => {
                 <span className="text-2xl font-bold text-[#14284B] flex items-center gap-3 min-w-0">
                   <span className="w-10 text-slate-400 flex-shrink-0">{moved ? t.rank : idx + 1}.</span>
                   <TeamAvatar style={t.style} size="md" />
-                  <span className="truncate">{lead && '👑 '}{t.name}</span>
+                  <span className={`truncate ${t.out ? 'opacity-50' : ''}`}>{lead && !t.out && '👑 '}{t.name}{t.out && ' 🚪'}</span>
                 </span>
                 <span className="flex items-center gap-3 flex-shrink-0">
                   {moved && delta > 0 && <span className="text-emerald-600 font-bold text-lg bg-emerald-50 px-2 py-0.5 rounded-lg">+{fmtPts(delta)}</span>}

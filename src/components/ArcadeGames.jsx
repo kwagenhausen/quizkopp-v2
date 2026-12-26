@@ -228,7 +228,7 @@ export const makeSeagullCourse = (seed, count = 400) => {
   return out;
 };
 
-export function SeagullGame({ seed, onFinish }) {
+export function SeagullGame({ seed, onFinish, demo = false }) {
   const canvas = useRef(null);
   const course = useMemo(() => makeSeagullCourse(seed), [seed]);
   const [score, setScore] = useState(0);
@@ -245,8 +245,22 @@ export function SeagullGame({ seed, onFinish }) {
     const DT = 1 / 120, R = 14, GX = 95;
     const speed = () => 150 + Math.min(110, s.passed * 4);
 
+    // Demo: fliegt von selbst ein paar Dalben weit, landet absichtlich im Wasser und startet neu
+    const resetDemo = () => { course.forEach(p => { p.done = false; }); Object.assign(s, { y: 240, vy: 0, scroll: 0, passed: 0, t: 0, state: 'wait', crashAt: 0, flapAt: -1 }); setScore(0); setState('wait'); };
+    const autopilot = () => {
+      if (s.passed >= 5) return; // dann absichtlich abstürzen
+      const next = course.find(p => p.x - s.scroll + 56 > GX - R);
+      if (!next) return;
+      const target = (next.gapTop + next.gapBottom) / 2 + 16;
+      if (s.y > target && s.vy > -40) { s.vy = -430; s.flapAt = s.t; }
+    };
     const step = () => {
       s.t += DT;
+      if (demo) {
+        if (s.state === 'wait' && s.t > 1.4) { s.state = 'fly'; setState('fly'); s.vy = -430; s.flapAt = s.t; }
+        if (s.state === 'crash' && s.t - s.crashAt > 2.2) { resetDemo(); return; }
+        if (s.state === 'fly') autopilot();
+      }
       if (s.state === 'wait') { s.y = 240 + Math.sin(s.t * 3) * 10; return; }
       s.vy = Math.min(560, s.vy + 1500 * DT);
       s.y += s.vy * DT;
@@ -257,7 +271,7 @@ export function SeagullGame({ seed, onFinish }) {
       for (const p of course) {
         const px = p.x - s.scroll;
         if (px > GX + 60) break;
-        if (px + 56 < GX - R) { if (!p.done) { p.done = true; s.passed += 1; setScore(s.passed); Sound.tick(); } continue; }
+        if (px + 56 < GX - R) { if (!p.done) { p.done = true; s.passed += 1; setScore(s.passed); if (!demo) Sound.tick(); } continue; }
         const inX = GX + R > px && GX - R < px + 56;
         if (inX && (s.y - R < p.gapTop || s.y + R > p.gapBottom)) { crash(); return; }
       }
@@ -265,7 +279,9 @@ export function SeagullGame({ seed, onFinish }) {
     };
     const crash = () => {
       if (s.state !== 'fly') return;
-      s.state = 'crash'; s.crashAt = s.t; setState('crash'); vibrate(300); Sound.buzzer();
+      s.state = 'crash'; s.crashAt = s.t; setState('crash');
+      if (demo) return;
+      vibrate(300); Sound.buzzer();
       if (!ended) { ended = true; setTimeout(() => onFinish(s.passed), 1300); }
     };
 
@@ -309,6 +325,7 @@ export function SeagullGame({ seed, onFinish }) {
       ctx.fillStyle = '#3E73B5';
       for (let i = 0; i < 14; i++) { const wx = ((i * 30 - s.scroll) % 420 + 420) % 420 - 30; ctx.beginPath(); ctx.arc(wx, GROUND + 4, 14, Math.PI, 0); ctx.fill(); }
       drawGull(95, s.y, s.t, s.t - s.flapAt < 0.18);
+      if (demo && s.state === 'fly' && s.t - s.flapAt < 0.22) { ctx.font = '44px serif'; ctx.textAlign = 'center'; ctx.fillText('👆', W_ - 60, H_ - 90); }
       if (s.state === 'crash') { ctx.fillStyle = 'rgba(20,40,75,0.35)'; ctx.fillRect(0, 0, W_, H_); }
     };
     const loop = (now) => {
@@ -323,11 +340,13 @@ export function SeagullGame({ seed, onFinish }) {
 
   const flap = (e) => {
     if (e) e.preventDefault();
+    if (demo) return;
     const s = sim.current; if (!s || s.state === 'crash') return;
     if (s.state === 'wait') { s.state = 'fly'; setState('fly'); }
     s.vy = -430; s.flapAt = s.t;
   };
   useEffect(() => {
+    if (demo) return undefined; // auf dem Beamer steuert die Leertaste das Quiz
     const onKey = (e) => { if (e.key === ' ' || e.key === 'ArrowUp') flap(e); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -340,10 +359,10 @@ export function SeagullGame({ seed, onFinish }) {
         <div className="absolute top-3 inset-x-0 text-center pointer-events-none">
           <span className="text-5xl font-black text-white" style={{ textShadow: '0 3px 0 #14284B' }}>{score}</span>
         </div>
-        {state === 'wait' && <div className="absolute inset-x-0 bottom-24 text-center pointer-events-none"><span className="bg-[#14284B]/85 text-[#F4E9D4] px-5 py-3 rounded-2xl font-bold text-xl">👆 Tippen zum Losfliegen!</span></div>}
+        {state === 'wait' && <div className="absolute inset-x-0 bottom-24 text-center pointer-events-none"><span className="bg-[#14284B]/85 text-[#F4E9D4] px-5 py-3 rounded-2xl font-bold text-xl">👆 {demo ? 'Tippen = flattern' : 'Tippen zum Losfliegen!'}</span></div>}
         {state === 'crash' && <div className="absolute inset-0 flex items-center justify-center pointer-events-none"><span className="bg-[#FFFBF3] text-[#14284B] px-6 py-4 rounded-2xl font-black text-3xl shadow-xl">Platsch! 🌊 {score}</span></div>}
       </div>
-      <p className="text-center text-xs text-slate-400">Tippt irgendwo ins Bild, damit die Möwe flattert.</p>
+      {!demo && <p className="text-center text-xs text-slate-400">Tippt irgendwo ins Bild, damit die Möwe flattert.</p>}
     </div>
   );
 }

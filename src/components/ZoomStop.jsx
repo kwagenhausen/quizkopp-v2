@@ -1,10 +1,55 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { TeamAvatar, ZoomImage } from './ui';
 import { fmtPts, getPlayerStyle, isAnswerCorrect, usedJokerAt, vibrate } from '../lib/helpers';
-import { fmtSec, getStopSec, getZoomAnswerSeconds, getZoomPoints, getZoomSeconds } from '../lib/zoomStop';
+import { fmtSec, getStopSec, getZoomAnswerSeconds, getZoomPoints, getZoomSeconds, getZoomTiers } from '../lib/zoomStop';
 
 // ================= HANDY =================
 // Zoom läuft lokal ab Erscheinen der Frage; Startzeit wird gemerkt (Neuladen setzt nicht zurück).
+// Zeitstufen als Abschnitte von 0 bis Zoom-Ende: [{ from, to, points }]
+const tierSegments = (q, D) => {
+  const segs = []; let from = 0;
+  getZoomTiers(q).forEach(t => { const to = Math.min(D, t.sec); if (to > from) { segs.push({ from, to, points: t.points }); from = to; } });
+  if (from < D) segs.push({ from, to: D, points: Math.max(0, Number(q?.zoomLatePoints) || 0) });
+  return segs;
+};
+const segColor = (pts, max) => (pts <= 0 ? '#CBD5E1' : max <= 1 ? '#D4A12A' : `hsl(42, ${45 + 35 * (pts / max)}%, ${70 - 22 * (pts / max)}%)`);
+
+// 🎯 Live-Anzeige: In welcher Punktestufe bin ich gerade – und wie lange noch?
+export function ZoomTierMeter({ q, elapsed, D }) {
+  const segs = tierSegments(q, D);
+  const max = Math.max(1, ...segs.map(x => x.points));
+  const i = Math.max(0, segs.findIndex(x => elapsed <= x.to));
+  const cur = segs[i] || segs[segs.length - 1];
+  const next = segs[i + 1];
+  const left = Math.max(0, cur.to - elapsed);
+  const urgent = left <= 2 && next && next.points < cur.points;
+  return (
+    <div className="space-y-2">
+      <div className="flex items-end justify-between gap-3">
+        <div>
+          <div className="text-[11px] font-black tracking-widest text-slate-400">JETZT STOPPEN =</div>
+          <div className={`text-3xl font-black leading-none ${cur.points > 0 ? 'text-[#14284B]' : 'text-slate-400'}`} style={urgent ? { animation: 'qkPulse .5s ease-in-out infinite alternate' } : undefined}>
+            {cur.points} {cur.points === 1 ? 'Punkt' : 'Punkte'}
+          </div>
+        </div>
+        <div className={`text-right text-sm font-bold ${urgent ? 'text-[#D93A2B]' : 'text-slate-500'}`}>
+          {next ? <>noch <span className="font-mono text-lg">{left.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} s</span><br />bis {next.points} {next.points === 1 ? 'Punkt' : 'Punkte'}</> : <>letzte Stufe</>}
+        </div>
+      </div>
+      <div className="relative h-7 rounded-full overflow-hidden flex bg-[#E6D6B8]">
+        {segs.map((x, k) => (
+          <div key={k} className="h-full flex items-center justify-center text-xs font-black border-r-2 border-white/80 last:border-r-0"
+            style={{ width: `${((x.to - x.from) / D) * 100}%`, background: segColor(x.points, max), color: x.points > 0 ? '#14284B' : '#64748B', opacity: k < i ? 0.35 : 1 }}>
+            {x.points}
+          </div>
+        ))}
+        <div className="absolute top-0 bottom-0 w-1 bg-[#D93A2B] shadow" style={{ left: `calc(${Math.min(100, (elapsed / D) * 100)}% - 2px)` }} />
+      </div>
+      <style>{`@keyframes qkPulse { from { transform: scale(1); } to { transform: scale(1.08); color: #D93A2B; } }`}</style>
+    </div>
+  );
+}
+
 export function ZoomStopPlayer({ q, room, player, onStop, onAnswer }) {
   const idx = room.currentQuestionIndex;
   const D = getZoomSeconds(q), A = getZoomAnswerSeconds(q);
@@ -49,7 +94,7 @@ export function ZoomStopPlayer({ q, room, player, onStop, onAnswer }) {
       <ZoomImage q={q} progress={Math.min(1, progress)} maxH="38vh" tickMs={120} showBadge={false} />
       {stopSec === null ? (
         <>
-          <div className="h-2 rounded-full bg-[#E6D6B8] overflow-hidden"><div className="h-full bg-[#D4A12A]" style={{ width: `${Math.min(100, (elapsed / D) * 100)}%` }} /></div>
+          <ZoomTierMeter q={q} elapsed={elapsed} D={D} />
           <button onPointerDown={(e) => { e.preventDefault(); stop(elapsed); }} className="w-full bg-[#D93A2B] text-white py-6 rounded-3xl text-3xl font-black shadow-xl active:scale-95 transition-transform">✋ STOPP!</button>
           <p className="text-xs text-center text-slate-400">Drückt Stopp, sobald ihr es erkannt habt – je früher, desto mehr Punkte. Es gibt nur eine Chance!</p>
         </>
@@ -62,7 +107,7 @@ export function ZoomStopPlayer({ q, room, player, onStop, onAnswer }) {
       ) : (
         <div className="space-y-3">
           <div className="flex justify-between items-center">
-            <span className="font-bold text-[#14284B]">✋ Gestoppt nach {fmtSec(stopSec)}</span>
+            <span className="font-bold text-[#14284B]">✋ Gestoppt nach {fmtSec(stopSec)}<span className="block text-sm text-slate-500 font-semibold">= {getZoomPoints(q, stopSec)} {getZoomPoints(q, stopSec) === 1 ? 'Punkt' : 'Punkte'}, wenn's richtig ist</span></span>
             <span className={`font-mono text-3xl font-black ${answerLeft <= 3 ? 'text-[#D93A2B]' : 'text-[#14284B]'}`}>{Math.ceil(answerLeft)}</span>
           </div>
           <input autoFocus value={v} onChange={e => setV(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') send(); }} placeholder="Was ist es?"

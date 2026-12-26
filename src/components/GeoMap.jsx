@@ -166,13 +166,14 @@ export const setBaseLayer = (map, mapDom, style, groupRef, fade = false) => {
 // --- DIE NATIVE, CRASH-SICHERE ALL-IN-ONE KARTE ---
 // stage (nur bei readOnly/Auflösung): 'pins' = nur Spieler-Tipps, 'target' = Ziel + echte Karte,
 // null = alte Ein-Schritt-Auflösung (Ziel sofort, Kartenstil bleibt).
-export const GeoMap = ({ lat, lng, onMapClick, isTarget = false, playerPins = [], readOnly = false, hideLabels = false, mapStyle = 'comic', startView = 'europe', stage = null }) => {
+export const GeoMap = ({ lat, lng, onMapClick, isTarget = false, playerPins = [], readOnly = false, hideLabels = false, mapStyle = 'comic', startView = 'europe', stage = null, circleKm = null, betMode = false }) => {
     const mapDomRef = useRef(null);
     const mapRef = useRef(null);
     const markerRef = useRef(null);
     const baseGroupRef = useRef(null);
     const currentBaseRef = useRef(null);
     const playerElementsRef = useRef({ markers: [], lines: [] });
+    const circleRef = useRef(null);
     const timersRef = useRef([]);
     const prevStageRef = useRef(stage);
     const onMapClickRef = useRef(onMapClick);
@@ -273,8 +274,25 @@ export const GeoMap = ({ lat, lng, onMapClick, isTarget = false, playerPins = []
         }
     }, [lat, lng, isTarget, readOnly, stage]);
 
+    // 🎯 Umkreis-Wette: Kreis um den eigenen Pin (Handy)
+    const lastCircleKm = useRef(null);
+    useEffect(() => {
+        const map = mapRef.current;
+        if (!map) return;
+        const ok = circleKm > 0 && lat != null && lng != null && !isNaN(lat);
+        if (!ok) { if (circleRef.current) { circleRef.current.remove(); circleRef.current = null; } return; }
+        if (!circleRef.current) {
+            circleRef.current = L.circle([lat, lng], { radius: circleKm * 1000, color: '#D4A12A', weight: 3, fillColor: '#D4A12A', fillOpacity: 0.15, interactive: false }).addTo(map);
+        } else { circleRef.current.setLatLng([lat, lng]); circleRef.current.setRadius(circleKm * 1000); }
+        // Neue Wette gewählt → Kreis ganz ins Bild holen, damit man sieht, wie groß das ist
+        if (lastCircleKm.current !== circleKm) {
+            lastCircleKm.current = circleKm;
+            try { map.flyToBounds(circleRef.current.getBounds(), { padding: [24, 24], duration: 0.6 }); } catch (e) {}
+        }
+    }, [lat, lng, circleKm]);
+
     // 6. Spieler-Pins, Linien und Entfernungen (nur bei der Auflösung)
-    const pinsKey = JSON.stringify((playerPins || []).map(p => [p.id, p.name, p.lat, p.lng, p.emoji, p.color]));
+    const pinsKey = JSON.stringify((playerPins || []).map(p => [p.id, p.name, p.lat, p.lng, p.emoji, p.color, p.radiusKm || 0]));
     useEffect(() => {
         const map = mapRef.current;
         if (!map || !readOnly) return;
@@ -291,6 +309,13 @@ export const GeoMap = ({ lat, lng, onMapClick, isTarget = false, playerPins = []
         const animate = stage === 'target' && prevStageRef.current === 'pins';
         prevStageRef.current = stage;
 
+        // Umkreis-Wette: Kreise der Teams (vor dem Ziel in Teamfarbe, danach grün = Treffer / rot = daneben)
+        const circles = pins.filter(p => p.radiusKm > 0).map(p => {
+            const c = L.circle([p.lat, p.lng], { radius: p.radiusKm * 1000, color: p.color || '#D4A12A', weight: 3, fillColor: p.color || '#D4A12A', fillOpacity: 0.12, interactive: false }).addTo(map);
+            playerElementsRef.current.lines.push(c);
+            return { p, c };
+        });
+
         // Pins mit Namensschild setzen
         const entries = pins.map(p => {
             const m = L.marker([p.lat, p.lng], { icon: getPinIcon(false, { drop: stage === 'pins', emoji: p.emoji, color: p.color }) })
@@ -302,6 +327,7 @@ export const GeoMap = ({ lat, lng, onMapClick, isTarget = false, playerPins = []
 
         // Kartenausschnitt: alle Tipps (und ggf. das Ziel) ins Bild holen
         const bounds = pins.map(p => [p.lat, p.lng]);
+        circles.forEach(({ c }) => { try { const b = c.getBounds(); bounds.push([b.getNorth(), b.getEast()], [b.getSouth(), b.getWest()]); } catch (e) {} });
         if (showTarget) bounds.push([lat, lng]);
         if (bounds.length > 1) {
             if (animate) {
@@ -326,8 +352,16 @@ export const GeoMap = ({ lat, lng, onMapClick, isTarget = false, playerPins = []
                 const l = L.polyline([[lat, lng], [p.lat, p.lng]], { color: '#D4A12A', weight: 3, dashArray: '6, 10', className: 'geo-line' }).addTo(map);
                 playerElementsRef.current.lines.push(l);
                 m.setTooltipContent(`${p.name} · ${formatKm(p.dist)}`);
+                if (betMode && p.radiusKm > 0) {
+                    const hit = (p.dist ?? Infinity) <= p.radiusKm;
+                    const c = circles.find(x => x.p.id === p.id)?.c;
+                    if (c) c.setStyle(hit ? { color: '#16A34A', fillColor: '#22C55E', fillOpacity: 0.2, weight: 4, dashArray: null } : { color: '#DC2626', fillColor: '#DC2626', fillOpacity: 0.06, weight: 3, dashArray: '8, 8' });
+                    m.setTooltipContent(`${hit ? '✓' : '✗'} ${p.name} · ${formatKm(p.dist)}`);
+                }
             }, startAt + i * step);
         });
+
+        if (betMode) return; // Umkreis-Wette: Treffer zeigen die Kreise – kein „Nächster gewinnt“
 
         later(() => {
             entries.filter(e => e.p.dist === minDist).forEach(({ p, m }) => {
@@ -339,7 +373,7 @@ export const GeoMap = ({ lat, lng, onMapClick, isTarget = false, playerPins = []
                 if (tt) { tt.options.offset = [0, -pinTopOffset({ emoji: p.emoji, winner: true })]; try { tt.update(); } catch (e) {} }
             });
         }, startAt + sorted.length * step + (animate ? 500 : 0));
-    }, [pinsKey, lat, lng, readOnly, stage]);
+    }, [pinsKey, lat, lng, readOnly, stage, betMode]);
 
     return (
         <>

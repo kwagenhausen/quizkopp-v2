@@ -11,7 +11,7 @@ import { Sound } from '../lib/sound';
 import { PlayerDashboard } from './PlayerDashboard';
 import { FitStage, SlideCanvas, getItemTheme, getSlideBullets, getSlideStepCount, stageClass, usesBulletReveal } from '../components/Slides';
 import { NumberLine } from '../components/NumberLine';
-import { describeGeoScoring, getGeoPoints } from '../lib/geoScoring';
+import { describeGeoScoring, getGeoPoints, isGeoBet } from '../lib/geoScoring';
 import { isZoomStop } from '../lib/zoomStop';
 import { ZoomStopLive, ZoomStopReveal } from '../components/ZoomStop';
 import { SwarmReveal } from '../components/Swarm';
@@ -375,7 +375,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
         <h3 className="mb-8 font-bold flex items-center justify-center gap-3 text-3xl text-[#14284B]"><Users size={36}/> Teams ({sortedTeams.length}) | Spieler ({players.length})</h3>
         <div className="flex flex-wrap gap-4 justify-center">
           {sortedTeams.map(t => (
-            <div key={t.name} className="flex items-center gap-3 bg-[#FFFBF3] pl-2 pr-6 py-2 rounded-full border-2 shadow-sm" style={{ borderColor: t.style.color, backgroundColor: `${t.style.color}12` }}>
+            <div key={t.name} className={`flex items-center gap-3 bg-[#FFFBF3] pl-2 pr-6 py-2 rounded-full border-2 shadow-sm ${t.out ? 'opacity-40 line-through' : ''}`} style={{ borderColor: t.style.color, backgroundColor: `${t.style.color}12` }}>
               <TeamAvatar style={t.style} size="md" />
               <span className="text-left">
                 <span className="block text-xl font-bold text-[#14284B] leading-tight">{t.name}</span>
@@ -544,12 +544,13 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
   const getGeoDist = (p) => p.currentAnswer?.lat && !isNaN(Number(p.currentAnswer.lat))
       ? calculateDistance(safeTargetLat, safeTargetLng, Number(p.currentAnswer.lat), Number(p.currentAnswer.lng))
       : null;
-  const geoSortedPlayers = q.type === 'geo'
-      ? [...players].sort((a, b) => (getGeoDist(a) ?? Infinity) - (getGeoDist(b) ?? Infinity))
-      : players;
   const geoTeamCount = new Set(players.map(getTeamId)).size;
   const geoAllDists = players.map(p => getGeoDist(p)).filter(d => d !== null);
-  const geoSuggest = (p) => getGeoPoints(q, getGeoDist(p), geoAllDists, geoTeamCount);
+  const geoSuggest = (p) => getGeoPoints(q, getGeoDist(p), geoAllDists, geoTeamCount, p.currentAnswer);
+  const geoBet = isGeoBet(q);
+  const geoSortedPlayers = q.type === 'geo'
+      ? [...players].sort((a, b) => (geoBet ? geoSuggest(b) - geoSuggest(a) : 0) || (getGeoDist(a) ?? Infinity) - (getGeoDist(b) ?? Infinity))
+      : players;
   const awardGeoPoints = async () => {
       await Promise.all(players.map(p => onCorrect(p.id, geoSuggest(p))));
   };
@@ -563,7 +564,8 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
           color: getPlayerStyle(p, players).color,
           lat: Number(p.currentAnswer.lat),
           lng: Number(p.currentAnswer.lng),
-          dist: calculateDistance(safeTargetLat, safeTargetLng, Number(p.currentAnswer.lat), Number(p.currentAnswer.lng))
+          dist: calculateDistance(safeTargetLat, safeTargetLng, Number(p.currentAnswer.lat), Number(p.currentAnswer.lng)),
+          radiusKm: geoBet ? Number(p.currentAnswer.betKm) || 0 : 0
       };
   }).filter(Boolean);
 
@@ -743,7 +745,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
             
             {/* NATIVE REVEAL MAP (Ohne Text, nur Vektoren-Grenzen) */}
             {q.type === 'geo' && room.status === 'revealed' && (
-               <div className="w-full rounded-3xl overflow-hidden border border-[#DCC7A0] z-0 relative mb-8 shadow-inner" style={{ height: '62vh', minHeight: '450px' }}>
+               <div className={`w-full rounded-3xl overflow-hidden border border-[#DCC7A0] z-0 relative shadow-inner ${isBeamer ? 'mb-4' : 'mb-8'}`} style={{ height: isBeamer ? (geoPinsStage ? '66vh' : players.length > 6 ? '46vh' : players.length > 3 ? '52vh' : '58vh') : '62vh', minHeight: isBeamer ? '380px' : '450px' }}>
                   {geoPinsStage && (
                       <div className="absolute top-4 left-1/2 -translate-x-1/2 z-[500] bg-slate-900/85 text-white px-6 py-3 rounded-full font-bold text-lg shadow-xl pointer-events-none">
                           📍 {playerPins.length} {playerPins.length === 1 ? 'Tipp' : 'Tipps'} – wo liegt das Ziel?
@@ -761,6 +763,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
                           playerPins={playerPins} 
                           hideLabels={true} 
                           mapStyle={q.mapStyle || 'comic'}
+                          betMode={geoBet}
                       />
                   </MapErrorBoundary>
                </div>
@@ -859,7 +862,12 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
                 onMerge={!isBeamer ? swarmMerge : null} onSplit={!isBeamer ? swarmSplit : null} />
             )}
             
-            {room.status === 'revealed' && !geoPinsStage && isManualGraded(q) && !isZoomStop(q) && <div className="space-y-4 mt-8 border-t border-[#E6D6B8] pt-8">
+            {/* 🗺️ Beamer: Geo-Ergebnisse als große Karten-Leiste statt langer Liste */}
+            {isBeamer && q.type === 'geo' && room.status === 'revealed' && !geoPinsStage && (
+              <GeoResultStrip q={q} room={room} players={geoSortedPlayers} allPlayers={players} getDist={getGeoDist} suggest={geoSuggest} bet={geoBet} />
+            )}
+
+            {room.status === 'revealed' && !geoPinsStage && isManualGraded(q) && !isZoomStop(q) && !(isBeamer && q.type === 'geo') && <div className="space-y-4 mt-8 border-t border-[#E6D6B8] pt-8">
               <div className="flex flex-wrap items-center justify-between gap-4 mb-4">
                 <h3 className="text-xl font-bold text-slate-600">{q.type === 'geo' ? '📏 Wer war am nächsten dran?' : 'Antworten bewerten'}</h3>
                 {q.type === 'geo' && !isBeamer && (
@@ -892,6 +900,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
                                {dist !== null && !isNaN(dist) && pIdx < 3 ? ['🥇 ', '🥈 ', '🥉 '][pIdx] : ''}
                                {dist !== null && !isNaN(dist) ? `${dist.toFixed(1)} km entfernt` : 'Kein Pin gesetzt'}
                                {!isBeamer && dist !== null && !isNaN(dist) && <span className="ml-3 text-base font-bold text-amber-600">→ Vorschlag {geoSuggest(p)} Pkt</span>}
+                               {geoBet && p.currentAnswer?.betKm && <span className={`block text-base font-bold mt-1 ${dist <= Number(p.currentAnswer.betKm) ? 'text-emerald-600' : 'text-red-500'}`}>🎯 Wette: {p.currentAnswer.betKm} km-Kreis für {p.currentAnswer.betPoints} P → {dist <= Number(p.currentAnswer.betKm) ? 'Treffer!' : 'daneben'}</span>}
                             </p>
                         ) : (
                             <p className="text-2xl italic mt-1 text-[#14284B] font-medium">"{p.currentAnswer||'---'}"</p>
@@ -989,7 +998,7 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
                     <span className="font-bold flex items-center gap-3 text-[#14284B] min-w-0">
                       <span className="text-slate-400 text-sm">{t.rank}.</span>
                       <TeamAvatar style={t.style} size="sm" />
-                      <span className="truncate">{t.name}</span>
+                      <span className={`truncate ${t.out ? 'opacity-50' : ''}`}>{t.name}{t.out && ' 🚪'}</span>
                     </span>
                     <span className="font-mono font-bold bg-[#FFFBF3] px-3 py-1 rounded-lg border border-[#E6D6B8] text-[#D4A12A] shadow-inner">
                       {t.totalScore}
@@ -1076,6 +1085,44 @@ export function RegiePanel({ q, nextQ, room }) {
         <div className="font-semibold">{nextQ ? `${getTypeInfo(nextQ.type).icon} ${getItemTitle(nextQ)}` : '🏆 Siegerehrung'}</div>
       </div>
       <div className="text-[11px] text-slate-400 leading-relaxed">⌨️ → / Leertaste: weiter · ←: zurück · P: Timer anhalten</div>
+    </div>
+  );
+}
+
+// ---------- 🗺️ Geo-Auflösung auf dem Beamer: große, gut lesbare Ergebnis-Karten ----------
+function GeoResultStrip({ q, room, players, allPlayers, getDist, suggest, bet }) {
+  const rows = players.map(p => ({ p, dist: getDist(p), style: getPlayerStyle(p, allPlayers) }));
+  const withPin = rows.filter(r => r.dist !== null && !isNaN(r.dist));
+  const n = rows.length;
+  const cols = n <= 4 ? 2 : n <= 9 ? 3 : 4;
+  const big = n <= 6;
+  const fmt = (d) => (d < 10 ? d.toFixed(1) : Math.round(d).toLocaleString('de-DE'));
+  return (
+    <div className="grid gap-3" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0,1fr))` }}>
+      {rows.map(({ p, dist, style }) => {
+        const has = dist !== null && !isNaN(dist);
+        const place = has ? 1 + withPin.filter(r => r.dist < dist).length : null;
+        const hit = bet && has && Number(p.currentAnswer?.betKm) > 0 && dist <= Number(p.currentAnswer.betKm);
+        const pts = p.corrected ? p.currentAwardedPoints : null;
+        const medal = !bet && place && place <= 3 ? ['🥇', '🥈', '🥉'][place - 1] : null;
+        return (
+          <div key={p.id} className="flex items-center gap-3 rounded-2xl px-4 py-3 bg-[#FFFBF3] border-2 shadow-sm min-w-0"
+            style={{ borderColor: bet && has ? (hit ? '#16A34A' : '#FCA5A5') : (place === 1 ? '#D4A12A' : '#E6D6B8') }}>
+            <span className={`${big ? 'text-3xl' : 'text-2xl'} w-10 text-center font-black shrink-0 ${bet ? (hit ? 'text-emerald-600' : 'text-red-400') : 'text-slate-400'}`}>{bet ? (has ? (hit ? '✓' : '✗') : '–') : (medal || (place ? `${place}.` : '–'))}</span>
+            <span className={`${big ? 'w-12 h-12 text-2xl' : 'w-10 h-10 text-xl'} rounded-full flex items-center justify-center shrink-0`} style={{ background: style.color }}>{style.emoji}</span>
+            <div className="flex-1 min-w-0">
+              <div className={`${big ? 'text-2xl' : 'text-xl'} font-bold text-[#14284B] truncate leading-tight`}>{p.team || p.name}{usedJokerAt(p, room.currentQuestionIndex) && ' 🌟'}</div>
+              <div className={`${big ? 'text-xl' : 'text-lg'} font-black ${has ? 'text-slate-600' : 'text-slate-400'}`}>
+                {has ? `${fmt(dist)} km` : 'kein Pin'}
+                {bet && has && p.currentAnswer?.betKm && <span className={`ml-2 text-base ${hit ? 'text-emerald-600' : 'text-red-500'}`}>🎯 {p.currentAnswer.betKm} km {hit ? '✓' : '✗'}</span>}
+              </div>
+            </div>
+            <span className={`${big ? 'text-3xl min-w-[3.5rem]' : 'text-2xl min-w-[3rem]'} font-black text-center shrink-0 ${pts === null ? 'text-slate-300' : pts > 0 ? 'text-emerald-600' : 'text-red-400'}`}>
+              {pts === null ? '…' : pts > 0 ? `+${fmtPts(pts)}` : '0'}
+            </span>
+          </div>
+        );
+      })}
     </div>
   );
 }
