@@ -91,11 +91,13 @@ export function ZoomStopPlayer({ q, room, player, onStop, onAnswer }) {
   const progress = (stopSec ?? elapsed) / D;
   return (
     <div className="space-y-4">
-      <ZoomImage q={q} progress={Math.min(1, progress)} maxH="38vh" tickMs={120} showBadge={false} />
+      {/* Während des Zooms: Bild etwas kleiner, damit Stopp-Knopf ohne Scrollen sichtbar ist.
+          Beim Antworten: Eingabe nach oben, Bild klein darunter – passt auch mit offener Handy-Tastatur. */}
+      {(stopSec === null || sent) && <ZoomImage q={q} progress={Math.min(1, progress)} maxH={sent ? '26vh' : '30vh'} tickMs={120} showBadge={false} />}
       {stopSec === null ? (
         <>
           <ZoomTierMeter q={q} elapsed={elapsed} D={D} />
-          <button onPointerDown={(e) => { e.preventDefault(); stop(elapsed); }} className="w-full bg-[#D93A2B] text-white py-6 rounded-3xl text-3xl font-black shadow-xl active:scale-95 transition-transform">✋ STOPP!</button>
+          <button onPointerDown={(e) => { e.preventDefault(); stop(elapsed); }} className="w-full bg-[#D93A2B] text-white py-5 rounded-3xl text-3xl font-black shadow-xl active:scale-95 transition-transform">✋ STOPP!</button>
           <p className="text-xs text-center text-slate-400">Drückt Stopp, sobald ihr es erkannt habt – je früher, desto mehr Punkte. Es gibt nur eine Chance!</p>
         </>
       ) : sent ? (
@@ -113,6 +115,7 @@ export function ZoomStopPlayer({ q, room, player, onStop, onAnswer }) {
           <input autoFocus value={v} onChange={e => setV(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') send(); }} placeholder="Was ist es?"
             className="w-full bg-white p-5 rounded-2xl border-2 border-[#D4A12A] outline-none text-lg" />
           <button onClick={send} disabled={!v.trim()} className="w-full bg-[#D4A12A] text-white py-4 rounded-2xl font-bold shadow-md disabled:opacity-50">Abschicken</button>
+          <ZoomImage q={q} progress={Math.min(1, progress)} maxH="20vh" tickMs={120} showBadge={false} />
         </div>
       )}
     </div>

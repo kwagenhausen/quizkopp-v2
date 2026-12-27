@@ -537,6 +537,9 @@ export default function App() {
                 stepLockedIn: activeRoom.currentStepIndex || 0
             });
         }} onUseJoker={async (scope) => {
+            const curQ = activeRoom.questions?.[activeRoom.currentQuestionIndex];
+            const answered = myProfile && myProfile.currentAnswer !== null && myProfile.currentAnswer !== undefined && myProfile.currentAnswer !== '';
+            if (curQ?.type === 'step' && answered) { alert('Beim Stufenrätsel könnt ihr den Joker nur vor dem Einloggen setzen.'); return; }
             if(window.confirm(scope === 'quiz' ? "Joker jetzt setzen? Er gilt nur EINMAL pro Quiz." : "Joker auf diese Frage setzen? Ihr habt nur einen pro Runde.")) {
                 const idx = activeRoom.currentQuestionIndex;
                 await updateDoc(doc(db, 'players', user.uid), { jokerUsed: true, jokerQuestion: idx, [`jokers.${scope || 'quiz'}`]: idx });
@@ -596,6 +599,7 @@ button.bg-\\[\\#D4A12A\\]:active, button.bg-emerald-500:active { transform: tran
 .qk-stage :is(.bg-\\[\\#FFFBF3\\], .bg-white, .bg-emerald-50, .bg-amber-50, .bg-red-50, .bg-yellow-50, .bg-orange-50, .bg-green-50, .bg-blue-50) :is(.text-\\[\\#14284B\\], .text-\\[\\#0E1D38\\], .text-slate-600) { color: #14284B !important; }
 .qk-stage :is(.bg-\\[\\#FFFBF3\\], .bg-white, .bg-emerald-50, .bg-amber-50, .bg-red-50, .bg-yellow-50, .bg-orange-50, .bg-green-50, .bg-blue-50) :is(.text-slate-400, .text-slate-500, .text-\\[\\#8C7A55\\]) { color: #64748B !important; }
 .qk-stage :is(.bg-\\[\\#FFFBF3\\], .bg-white, .bg-emerald-50, .bg-amber-50, .bg-red-50, .bg-yellow-50, .bg-orange-50, .bg-green-50, .bg-blue-50) h2 { color: #14284B; }
+.qk-stage :is(.bg-\\[\\#FFFBF3\\], .bg-white, .bg-emerald-50, .bg-amber-50, .bg-red-50, .bg-yellow-50, .bg-orange-50, .bg-green-50, .bg-blue-50):is(.text-\\[\\#14284B\\], .text-\\[\\#0E1D38\\], .text-slate-600) { color: #14284B !important; }
 `;
 
 function BrandStyles() {

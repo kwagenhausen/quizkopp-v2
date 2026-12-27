@@ -573,6 +573,9 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
   const sidebarMode = room.sidebarMode || 'total';
   const hideSidebar = isBeamer && sidebarMode === 'hidden';
   const roundRanking = sidebarMode === 'round' ? getRoundRanking(sortedTeams, room) : null;
+  // Einzelspieler-Team (Teamname = Spielername): keine doppelte Zeile in der Rangliste
+  const solo = (t) => t.players.length === 1 && (t.players[0].name || '').trim() === t.name;
+  const readyOrCorrect = (p) => room.status === 'revealed' ? p.wasCorrect === true : ((p.currentAnswer !== null && p.currentAnswer !== undefined && p.currentAnswer !== "") || p.id === room.buzzerWinner);
   const rankingRows = roundRanking ? roundRanking.rows : sortedTeams;
   const setSidebarMode = (m) => updateDoc(doc(db, 'rooms', room.id), { sidebarMode: m });
 
@@ -700,8 +703,8 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
                 <div className="space-y-3 mb-8">
                   {q.orderHint && <p className="text-2xl text-slate-500 font-semibold mb-2">↕️ {q.orderHint}</p>}
                   {shown.map((itemIdx, pos) => (
-                    <div key={itemIdx} className={`flex items-center gap-5 p-4 rounded-2xl border-2 text-2xl md:text-3xl font-bold transition-colors ${revealed ? 'bg-emerald-50 border-emerald-300' : 'bg-slate-50 border-[#E6D6B8]'}`}>
-                      <span className={`w-14 h-14 rounded-xl flex items-center justify-center font-black flex-shrink-0 ${revealed ? 'bg-emerald-500 text-white' : 'bg-[#FFFBF3] text-[#14284B] border border-[#E6D6B8]'}`}>{revealed ? pos + 1 : 'ABCDEFGH'[pos]}</span>
+                    <div key={itemIdx} className={`flex items-center gap-5 rounded-2xl border-2 font-bold transition-colors ${revealed ? 'bg-emerald-50 border-emerald-300 p-3 text-2xl md:text-3xl' : 'bg-slate-50 border-[#E6D6B8] p-4 text-2xl md:text-3xl'}`}>
+                      <span className={`${revealed ? 'w-12 h-12' : 'w-14 h-14'} rounded-xl flex items-center justify-center font-black flex-shrink-0 text-2xl`} style={revealed ? { background: '#10B981', color: '#FFFFFF' } : { background: '#D4A12A', color: '#14284B' }}>{revealed ? pos + 1 : 'ABCDEFGH'[pos]}</span>
                       {items[itemIdx]}
                     </div>
                   ))}
@@ -715,14 +718,12 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
               if (ranked.length === 0) return null;
               return (
                 <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mt-2 mb-6 border-t border-[#E6D6B8] pt-6">
-                  <div className="col-span-full"><h3 className="text-xl font-bold text-slate-600">Wer hatte wie viel richtig?</h3></div>
+                  <div className="col-span-full"><h3 className="text-2xl font-bold text-slate-600">Wer hatte wie viel richtig?</h3></div>
                   {ranked.map(p => {
                     const c = countOrderCorrect(q, p.currentAnswer);
                     return (
-                      <div key={p.id} className={`p-4 rounded-xl border-2 ${c === n ? 'bg-emerald-50 border-emerald-500' : 'bg-slate-50 border-[#E6D6B8]'}`}>
-                        <div className="font-bold text-[#14284B] flex justify-between"><span className="flex items-center gap-2"><TeamAvatar style={getPlayerStyle(p, players)} size="xs" />{p.name} {p.team && <span className="text-xs text-slate-400 font-normal">({p.team})</span>}</span>{usedJokerAt(p, room.currentQuestionIndex) && <span>🌟</span>}</div>
-                        <div className="text-sm mt-1 flex justify-between"><span>{c}/{n} richtig</span><span className="font-bold text-emerald-600">{p.currentAwardedPoints > 0 ? `+${fmtPts(p.currentAwardedPoints)}` : ''}</span></div>
-                      </div>
+                      <AnswerChip key={p.id} p={p} players={players} room={room} good={c === n} partial={c > 0 && c < n}
+                        answer={`${c} von ${n} richtig`} points={p.currentAwardedPoints} />
                     );
                   })}
                 </div>
@@ -822,19 +823,12 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
             
             {room.status === 'revealed' && q.type === 'multiple' && q.showAnswers !== false && (
                 <div className="grid grid-cols-2 md:grid-cols-3 gap-4 mt-8 border-t border-[#E6D6B8] pt-8">
-                    <div className="col-span-full"><h3 className="text-xl font-bold text-slate-600 mb-2">Wer hat was getippt?</h3></div>
-                    {players.filter(p => p.currentAnswer !== null && p.currentAnswer !== undefined && p.currentAnswer !== "").map(p => {
-                        const pUsedJoker = usedJokerAt(p, room.currentQuestionIndex);
-                        return (
-                          <div key={p.id} className={`p-4 rounded-xl border-2 relative ${p.wasCorrect ? 'bg-emerald-50 border-emerald-500' : 'bg-slate-50 border-[#E6D6B8]'}`}>
-                              <div className="font-bold text-[#14284B] flex justify-between items-center">
-                                  <span className="flex items-center gap-2"><TeamAvatar style={getPlayerStyle(p, players)} size="xs" />{p.name} {p.team && <span className="text-xs text-slate-400 font-normal">({p.team})</span>}</span>
-                                  {pUsedJoker && <span className="text-xl" title="Joker gespielt!">🌟</span>}
-                              </div>
-                              <div className="text-sm mt-1">{q.options[p.currentAnswer]}</div>
-                          </div>
-                        )
-                    })}
+                    <div className="col-span-full"><h3 className="text-2xl font-bold text-slate-600 mb-2">Wer hat was getippt?</h3></div>
+                    {players.filter(p => p.currentAnswer !== null && p.currentAnswer !== undefined && p.currentAnswer !== "").map(p => (
+                        <AnswerChip key={p.id} p={p} players={players} room={room} good={!!p.wasCorrect}
+                          answer={`${'ABCD'[p.currentAnswer] || ''}${'ABCD'[p.currentAnswer] ? ' · ' : ''}${q.options[p.currentAnswer] ?? ''}`} />
+                    ))}
+
                 </div>
             )}
 
@@ -1000,11 +994,15 @@ export function HostDashboard({ room, players, onReveal, onNext, onPrev, soundOn
                       <TeamAvatar style={t.style} size="sm" />
                       <span className={`truncate ${t.out ? 'opacity-50' : ''}`}>{t.name}{t.out && ' 🚪'}</span>
                     </span>
-                    <span className="font-mono font-bold bg-[#FFFBF3] px-3 py-1 rounded-lg border border-[#E6D6B8] text-[#D4A12A] shadow-inner">
-                      {t.totalScore}
+                    <span className="flex items-center gap-2 shrink-0">
+                      {solo(t) && usedJokerAt(t.players[0], room.currentQuestionIndex) && <span className="text-amber-500 text-lg animate-pulse" title="Joker aktiv!">🌟</span>}
+                      {solo(t) && (readyOrCorrect(t.players[0]) ? <CheckCircle size={18} className="text-emerald-500"/> : <span className="w-2.5 h-2.5 rounded-full bg-slate-300 animate-pulse" />)}
+                      <span className="font-mono font-black text-xl px-3 py-1 rounded-lg shadow-inner" style={{ background: '#14284B', color: '#F4E9D4' }}>
+                        {fmtPts(t.totalScore)}
+                      </span>
                     </span>
                   </div>
-                  {t.players.length > 0 && (
+                  {t.players.length > 0 && !solo(t) && (
                     <div className="px-4 py-2 bg-[#FFFBF3] space-y-2 border-t border-[#EFE3CC]">
                       {t.players.map(p => {
                         const isReadyOrCorrect = room.status === 'revealed' ? p.wasCorrect === true : ((p.currentAnswer !== null && p.currentAnswer !== undefined && p.currentAnswer !== "") || p.id === room.buzzerWinner);
@@ -1123,6 +1121,30 @@ function GeoResultStrip({ q, room, players, allPlayers, getDist, suggest, bet })
           </div>
         );
       })}
+    </div>
+  );
+}
+
+// ---------- Gut lesbare Antwort-Kachel für den Beamer (Multiple Choice, Sortieren …) ----------
+// Farben stehen direkt am Element, damit die dunkle Beamer-Bühne sie nicht überschreibt.
+function AnswerChip({ p, players, room, good, partial = false, answer, points }) {
+  const style = getPlayerStyle(p, players);
+  const team = (p.team || '').trim();
+  const showTeam = team && team !== p.name;
+  const joker = usedJokerAt(p, room.currentQuestionIndex);
+  const colors = good
+    ? { background: '#ECFDF5', borderColor: '#10B981', color: '#14284B', sub: '#047857' }
+    : partial
+      ? { background: '#FFFBF3', borderColor: '#D4A12A', color: '#14284B', sub: '#8C6D1F' }
+      : { background: '#FFFBF3', borderColor: '#E6D6B8', color: '#14284B', sub: '#B91C1C' };
+  return (
+    <div className="rounded-2xl border-[3px] px-4 py-3 flex items-center gap-3 min-w-0 shadow-sm" style={{ background: colors.background, borderColor: colors.borderColor, color: colors.color }}>
+      <span className="w-11 h-11 rounded-full flex items-center justify-center text-2xl shrink-0" style={{ background: style.color }}>{style.emoji}</span>
+      <div className="flex-1 min-w-0">
+        <div className="text-2xl font-bold truncate leading-tight" style={{ color: colors.color }}>{p.name}{showTeam && <span className="text-base font-semibold" style={{ color: '#64748B' }}> ({team})</span>}{joker && ' 🌟'}</div>
+        <div className="text-xl font-bold truncate" style={{ color: colors.sub }}>{good ? '✓ ' : partial ? '' : '✗ '}{answer}</div>
+      </div>
+      {points !== undefined && points !== null && points > 0 && <span className="text-2xl font-black shrink-0" style={{ color: '#047857' }}>+{fmtPts(points)}</span>}
     </div>
   );
 }

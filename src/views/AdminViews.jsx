@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { collection, deleteDoc, doc, getDocs, onSnapshot, query, updateDoc, where } from 'firebase/firestore';
-import { ChevronLeft, Edit3, Folder, FolderOpen, Play, Plus, Trash2 } from 'lucide-react';
+import { collection, deleteDoc, doc, getDocs, onSnapshot, query, setDoc, updateDoc, where } from 'firebase/firestore';
+import { ChevronLeft, Edit3, Folder, FolderOpen, Play, Plus, Trash2, Copy } from 'lucide-react';
 import { db } from '../firebase';
 import { TEAM_STYLES, getQuestionTotal, getTeamId, getTeamStyleIndex } from '../lib/helpers';
 import { Modal, TeamAvatar } from '../components/ui';
@@ -191,6 +191,30 @@ export function Library({ onSelect, onEdit, onBack, db }) {
     } 
   };
 
+  // 📄 Quiz als Kopie anlegen und direkt im Editor öffnen – das Original bleibt unverändert
+  const [copying, setCopying] = useState(null);
+  const copyQuiz = async (x) => {
+    if (copying) return;
+    setCopying(x.id);
+    try {
+      const { id, runs, createdAt, updatedAt, ...rest } = x;
+      const base = (x.title || 'Quiz').replace(/\s*\(Kopie( \d+)?\)$/, '');
+      const taken = new Set(t.map(q => q.title));
+      let title = `${base} (Kopie)`; let n = 2;
+      while (taken.has(title)) title = `${base} (Kopie ${n++})`;
+      const ref = doc(collection(db, 'quiz_templates'));
+      const copy = { ...rest, title, createdAt: Date.now() };
+      await setDoc(ref, copy);
+      const created = { id: ref.id, ...copy };
+      setT(prev => [...prev, created]);
+      onEdit(created);
+    } catch (e) {
+      console.error(e);
+      alert('Kopieren hat nicht geklappt – bitte nochmal versuchen.');
+    }
+    setCopying(null);
+  };
+
   const folders = [...new Set([...t.map(q => (q.folder || '').trim()), ...extraFolders].filter(Boolean))].sort((a, b) => a.localeCompare(b, 'de'));
 
   const showToast = (msg) => { setToast(msg); setTimeout(() => setToast(''), 2500); };
@@ -333,6 +357,7 @@ export function Library({ onSelect, onEdit, onBack, db }) {
                     </div>
                   )}
                   <button onClick={() => onEdit(x)} className="p-3 text-slate-400 hover:text-[#D4A12A] bg-slate-50 rounded-lg transition-colors" title="Quiz bearbeiten"><Edit3 size={20}/></button>
+                  <button onClick={() => copyQuiz(x)} disabled={!!copying} className="p-3 text-slate-400 hover:text-[#14284B] bg-slate-50 rounded-lg transition-colors disabled:opacity-40" title="Als Kopie bearbeiten – das Original bleibt unverändert"><Copy size={20}/></button>
                   <button onClick={() => deleteQuiz(x.id)} className="p-3 text-slate-400 hover:text-red-500 bg-slate-50 rounded-lg transition-colors" title="Quiz löschen"><Trash2 size={20}/></button>
                   <button onClick={() => onSelect(x)} className="bg-emerald-500 hover:bg-emerald-600 text-white px-8 py-3 rounded-xl font-bold ml-auto sm:ml-2 shadow-md transition-colors w-full sm:w-auto flex items-center justify-center gap-2"><Play size={20}/> Spielen</button>
                 </div>

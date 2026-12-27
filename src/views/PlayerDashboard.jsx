@@ -95,16 +95,11 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
         <h2 className="text-2xl font-bold mb-2 relative z-10">Quiz beendet!</h2>
         
         <div className="mt-6 mb-8 relative z-10">
-            <p className="text-sm text-slate-400 font-bold uppercase tracking-widest mb-2">Team-Punkte</p>
+            <p className="text-sm text-slate-400 font-bold uppercase tracking-widest mb-2">{myTeam && myTeam.players.length > 1 ? 'Eure Team-Punkte' : 'Eure Punkte'}</p>
             <div className="text-6xl font-bold text-[#D4A12A]">{myTeam?.totalScore || 0}</div>
         </div>
 
-        <div className="text-xl font-bold text-emerald-500 bg-emerald-50 inline-block px-6 py-3 rounded-full border border-emerald-100 mb-6 relative z-10">Dein Team-Platz: {myRank}{shared ? ' (geteilt)' : ''}</div>
-        
-        <div className="border-t border-[#EFE3CC] pt-6 relative z-10">
-            <p className="text-sm text-slate-400">Deine persönlichen Punkte</p>
-            <p className="text-2xl font-bold text-slate-600">{player.score}</p>
-        </div>
+        <div className="text-xl font-bold text-emerald-600 bg-emerald-50 inline-block px-6 py-3 rounded-full border border-emerald-100 relative z-10">Platz {myRank}{sortedTeams.length ? ` von ${sortedTeams.length}` : ''}{shared ? ' (geteilt)' : ''}</div>
       </div>
     );
   }
@@ -213,6 +208,10 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
               </div>
           );
       }
+      if (q.type === 'step' && hasAnswered) {
+          // Stufenrätsel: Nach dem Einloggen kommen weitere Hinweise – dann wäre der Joker ein Freifahrtschein
+          return <div className="mb-6 text-center text-xs font-bold text-slate-400">🃏 Beim Stufenrätsel geht der Joker nur vor dem Einloggen.</div>;
+      }
       if (jokerUsedInScope(player, scope)) {
           return (
               <div className="mb-6 text-center text-xs font-bold text-slate-400">🃏 Euer Joker {scope === 'quiz' ? 'ist schon gespielt' : 'für diese Runde ist schon gespielt'}</div>
@@ -318,7 +317,7 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
     <div className="max-w-md mx-auto space-y-6 text-[#14284B]">
       <div className="flex justify-between items-center text-xs font-bold text-slate-400 uppercase tracking-widest">
         <span className="flex items-center gap-2"><TeamAvatar style={getPlayerStyle(player, players)} size="xs" /> {(() => { const rp = getRoundProgress(room.questions, room.currentQuestionIndex); return rp ? `Runde ${rp.roundNo} · Frage ${rp.qNo}/${rp.qCount}` : `Frage ${getQuestionNumber(room.questions, room.currentQuestionIndex)}`; })()}</span>
-        {getJokerScope(room, room.currentQuestionIndex) && !isJokerActiveNow && !jokerUsedInScope(player, getJokerScope(room, room.currentQuestionIndex)) && <span className="text-amber-500 font-black bg-amber-50 px-2 py-1 rounded">🌟 JOKER MÖGLICH</span>}
+        {getJokerScope(room, room.currentQuestionIndex) && !isJokerActiveNow && !(q.type === 'step' && hasAnswered) && !jokerUsedInScope(player, getJokerScope(room, room.currentQuestionIndex)) && <span className="text-amber-500 font-black bg-amber-50 px-2 py-1 rounded">🌟 JOKER MÖGLICH</span>}
         {isJokerActiveNow && <span className="text-amber-600 font-black animate-pulse bg-amber-100 px-2 py-1 rounded">🌟 x2</span>}
         {q.timer === 0 && <span className="flex items-center gap-1 text-[#D4A12A]"><Clock size={12}/> ∞</span>}
       </div>
@@ -331,7 +330,7 @@ export function PlayerDashboard({ room, player, players, onAnswer, onBuzz, onUse
 
       <h2 className="text-2xl font-bold leading-tight mb-2">{q.q}</h2>
       
-      {q.type === 'zoom' && q.imgUrl && q.showImg && !isZoomStop(q) && <ZoomImage q={q} progress={zoomProgress} revealed={room.status === 'revealed'} maxH="35vh" />}
+      {q.type === 'zoom' && q.imgUrl && q.showImg && !isZoomStop(q) && <ZoomImage q={q} progress={zoomProgress} revealed={room.status === 'revealed'} maxH="28vh" />}
       {q.type !== 'zoom' && q.imgUrl && q.showImg && getMediaType(q.imgUrl) === 'image' && <QuizImage src={q.imgUrl} className="w-full h-48 object-contain rounded-xl bg-slate-50 p-2 border border-[#EFE3CC] shadow-sm"/>}
       {q.imgUrl && q.showImg && (getMediaType(q.imgUrl) === 'youtube' || getMediaType(q.imgUrl) === 'audio') && (
          <div className="w-full h-32 bg-slate-800 rounded-xl flex flex-col items-center justify-center text-[#8C7A55] shadow-sm mb-6 border border-slate-700">
